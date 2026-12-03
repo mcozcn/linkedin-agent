@@ -1,7 +1,7 @@
 # LinkedIn Agent: 3. Aşama Tasarımı (Etkileşim Asistanı)
 
 Tarih: 2026-12-03
-Durum: Taslak, kullanıcı onayı bekliyor
+Durum: Onaylandı (2026-12-03)
 Önceki aşamalar: [1. aşama](2026-12-03-linkedin-agent-phase1-design.md), [2. aşama](2026-12-03-linkedin-agent-phase2-profile-design.md)
 
 ## Amaç
@@ -25,7 +25,7 @@ Kullanıcının LinkedIn etkileşimleri için taslak üreten bir asistan. Taslak
 | Yaklaşım | Motorda ortak çekirdek, iki giriş noktası (A). Ayrı uygulamalar (B) ve yalnızca Issue (C) reddedildi. |
 | Giriş noktaları | Telefon: private repoda Issue formu + GitHub Actions. Bilgisayar: `/linkedin-engage` skill'i. |
 | Haftalık liste | Her Pazartesi 09:00 İstanbul, otomatik Issue, `ENABLE_SCHEDULE` değişkenine bağlı |
-| Saklama | Taslaklar yazılınca Issue kapanır. 30 günden eski etkileşim Issue'larının gövdesi ve bot yorumları "[silindi]" yapılır. Mesajlar hiçbir dosyaya ya da commit'e yazılmaz. |
+| Saklama | Taslaklar yazılınca Issue kapanır. 30 günden eski etkileşim Issue'larının gövdesi "[silindi]" yapılır ve bot yorumları silinir. Mesajlar hiçbir dosyaya ya da commit'e yazılmaz. |
 | Kontrol modeli | Yok. Son kontrol kullanıcının kendisi; yalnızca kodla uygulanan kesin kurallar var. |
 | Sürüm | Motor `v0.4.0`. Veri reposundaki bütün workflow'lar `v0.4.0`'a geçer. |
 
