@@ -37,6 +37,12 @@ See [SETUP.md](SETUP.md).
 - `/linkedin-voice`: interviews you and writes the style guide the agent posts with, or updates it when a post missed.
 - `/linkedin-harvest`: reads your recent Claude Code sessions and proposes post ideas for your inbox, which you approve one by one.
 
+## Disclaimer
+
+This is an independent project. It is not affiliated with, endorsed by or sponsored by LinkedIn, Microsoft or Anthropic. LinkedIn is a trademark of LinkedIn Corporation; Claude is a trademark of Anthropic.
+
+The software is provided "as is", without warranty of any kind. You run it on your own account and are responsible for what it posts, for following LinkedIn's User Agreement and API Terms, and for keeping your tokens and keys safe. See [LICENSE](LICENSE) for the full terms.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT, Copyright (c) 2026 mcozcn. See [LICENSE](LICENSE).
