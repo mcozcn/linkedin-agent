@@ -1,0 +1,14 @@
+{
+  "timezone": "Europe/Istanbul",
+  "languageRotation": ["en", "tr", "en"],
+  "sources": {
+    "github": { "user": "your-github-username", "repos": ["*"], "lookbackDays": 7 },
+    "rss": [
+      "https://hnrss.org/frontpage?points=300",
+      "https://huggingface.co/blog/feed.xml",
+      "https://simonwillison.net/atom/everything/"
+    ],
+    "ideasFile": "ideas/inbox.md"
+  },
+  "guard": { "forbiddenTerms": [], "maxChars": 2200, "dedupeDays": 30 }
+}

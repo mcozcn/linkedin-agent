@@ -1,0 +1,61 @@
+# Setup
+
+Replace `<you>` with your GitHub user name in the commands below.
+
+1. Clone the engine and install it:
+
+   ```bash
+   git clone https://github.com/mcozcn/linkedin-agent && cd linkedin-agent && npm ci
+   ```
+
+2. Create the private data repo:
+
+   ```bash
+   npm run init -- ../linkedin-data
+   cd ../linkedin-data && git init -b main && git add -A && git commit -m "init"
+   gh repo create <you>/linkedin-data --private --source . --push
+   ```
+
+3. Edit `agent.config.json`: your GitHub user, repos, RSS feeds, and `guard.forbiddenTerms` (employer, clients, internal names). Commit and push.
+
+4. Create the LinkedIn app. At https://www.linkedin.com/developers/apps create an app linked to a Company Page. Under **Products**, add "Share on LinkedIn" and "Sign In with LinkedIn using OpenID Connect". Under **Auth**, add the redirect URL `http://localhost:8765/callback`. Put the client id and secret in the engine's `.env` as `LINKEDIN_CLIENT_ID=` and `LINKEDIN_CLIENT_SECRET=`. `.env` is git-ignored.
+
+5. Get a token. From the engine folder run:
+
+   ```bash
+   npm run auth -- --repo <you>/linkedin-data
+   ```
+
+   It saves three secrets with `gh`. Repeat every 60 days; the agent opens an issue 7 days before the token expires.
+
+6. Set the other secrets on the data repo:
+
+   ```bash
+   gh secret set ANTHROPIC_API_KEY --repo <you>/linkedin-data
+   ```
+
+   Optionally set `GH_READ_TOKEN`: a fine-grained personal access token with read-only access to the repos the agent should learn from (Contents, Pull requests and Metadata: read). It is only needed for private repos.
+
+7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.1.0`).
+
+8. Write your voice. Open Claude Code in the data repo and run `/linkedin-voice`. Commit and push the style guide.
+
+9. Dry run, then read the job summary:
+
+   ```bash
+   gh workflow run linkedin-post --repo <you>/linkedin-data -f dry_run=true
+   ```
+
+10. First real post, then check LinkedIn and the closed issue:
+
+    ```bash
+    gh workflow run linkedin-post --repo <you>/linkedin-data -f dry_run=false
+    ```
+
+11. Turn on the schedule. Set the variable to `false` to stop everything:
+
+    ```bash
+    gh variable set ENABLE_SCHEDULE --body true --repo <you>/linkedin-data
+    ```
+
+12. Weekly: run `/linkedin-harvest` in the data repo, and add ideas to `ideas/inbox.md` whenever you have one.

@@ -1,0 +1,24 @@
+{
+  "name": "linkedin-agent",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "post": "tsx src/main.ts",
+    "auth": "tsx --env-file-if-exists=.env src/auth.ts",
+    "init": "tsx src/init-cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "fast-xml-parser": "^5.12.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
