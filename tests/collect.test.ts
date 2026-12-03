@@ -35,7 +35,7 @@ describe("collectCandidates", () => {
     const settings: Settings = { ...base, sources: { ...base.sources, github: { user: "octo", repos: ["*"], lookbackDays: 7 } } };
     const r = await collectCandidates({ settings, dataDir: await dataDir(), now, githubToken: null });
     expect(r.candidates).toEqual([]);
-    expect(r.errors).toEqual(["ideas: ideas/inbox.md not found", "github: GH_READ_TOKEN is not set"]);
+    expect(r.errors).toEqual(["ideas: ideas/inbox.md not found", "github: no token (set GH_READ_TOKEN, or run in GitHub Actions)"]);
   });
 
   it("keeps going when GitHub fails and merges RSS results", async () => {

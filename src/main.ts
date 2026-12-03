@@ -27,7 +27,8 @@ try {
     now: new Date(),
     dryRun,
     tokenExpiresAt: requireEnv("LINKEDIN_TOKEN_EXPIRES_AT"),
-    githubToken: process.env.GH_READ_TOKEN || null,
+    // GH_READ_TOKEN adds private repos; without it the Actions token still finds public commits and PRs.
+    githubToken: process.env.GH_READ_TOKEN || process.env.GITHUB_TOKEN || null,
     linkedin: dryRun ? null : createLinkedInClient({ token: requireEnv("LINKEDIN_ACCESS_TOKEN"), personUrn: requireEnv("LINKEDIN_PERSON_URN") }),
     notifier,
     git: { commitAndPush },

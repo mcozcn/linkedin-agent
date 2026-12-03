@@ -46,9 +46,9 @@ Replace `<you>` with your GitHub user name in the commands below.
    gh secret set ANTHROPIC_API_KEY --repo <you>/linkedin-data
    ```
 
-   Optionally set `GH_READ_TOKEN`: a fine-grained personal access token with read-only access to the repos the agent should learn from (Contents, Pull requests and Metadata: read). It is only needed for private repos.
+   Optionally set `GH_READ_TOKEN`: a fine-grained personal access token with read-only access to the repos the agent should learn from (Contents, Pull requests and Metadata: read). Without it the agent still finds your commits and merged PRs in public repos, using the workflow's own token.
 
-7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.2.0`).
+7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.2.1`).
 
 8. Write your voice. Open Claude Code in the data repo and run `/linkedin-voice`. Commit and push the style guide.
 

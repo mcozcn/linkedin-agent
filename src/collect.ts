@@ -29,7 +29,7 @@ export async function collectCandidates(d: {
 
   if (sources.github) {
     if (!d.githubToken) {
-      errors.push("github: GH_READ_TOKEN is not set");
+      errors.push("github: no token (set GH_READ_TOKEN, or run in GitHub Actions)");
     } else {
       try {
         candidates.push(...(await fetchGithubCandidates(sources.github, { token: d.githubToken, now: d.now, fetchFn: d.fetchFn })));
