@@ -27,7 +27,7 @@ describe("initDataRepo", () => {
       await expect(stat(join(target, rel)), rel).resolves.toBeTruthy();
     }
     expect(await readFile(join(target, "voice/style-guide.md"), "utf8")).toContain(PENDING_MARKER);
-    expect((await readFile(join(target, ".gitignore"), "utf8")).split("\n")).toContain("profile/input/");
+    expect((await readFile(join(target, ".gitignore"), "utf8")).split(/\r?\n/)).toContain("profile/input/");
   });
 
   it("ships a config that passes validation", async () => {
