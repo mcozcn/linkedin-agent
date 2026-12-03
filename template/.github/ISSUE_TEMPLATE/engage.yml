@@ -1,0 +1,35 @@
+name: Engage
+description: Paste a LinkedIn comment, post or message and get 2 or 3 drafts to send yourself.
+title: "[engage] "
+labels: [engage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The agent only writes drafts. You read them and send one yourself on LinkedIn.
+        Keep the title short and generic: after 30 days the text below is replaced with [silindi], but the title stays.
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      description: "reply: a comment on your own post. comment: someone else's post. dm: a message sent to you."
+      options:
+        - reply
+        - comment
+        - dm
+    validations:
+      required: true
+  - type: textarea
+    id: text
+    attributes:
+      label: Text
+      description: Paste the comment, post or message you want to answer.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Optional. Anything the drafts should know, such as what your post was about or what you want to say.
+    validations:
+      required: false

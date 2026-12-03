@@ -4,6 +4,8 @@
 
 An agent that writes and publishes LinkedIn posts in your voice, three times a week. It draws on your GitHub work, AI news and your own idea inbox. It runs on GitHub Actions, so there is no server to maintain.
 
+It also drafts replies to comments, comments on other people's posts and replies to messages, from text you paste in. You send them yourself.
+
 ## How it works
 
 ```
@@ -12,6 +14,8 @@ collect -> select -> write -> review (model + hard rules) -> publish -> record -
 
 The design uses two repositories. This public repo is the engine: the code, the prompts and the skills. A private data repo, created from this engine's template, holds everything that is yours: your config, style guide, idea inbox, post log and notifications. The data repo's workflow checks out a pinned version of the engine and runs it against your data.
 
+Engagement uses the same data repo. Open an issue with the Engage form and paste a comment, post or message; a workflow writes 2 or 3 drafts as a comment and closes the issue. Every Monday an issue suggests topics, articles worth a comment and reminders from your watchlist.
+
 ## Safety
 
 - At most one post a day.
@@ -19,7 +23,8 @@ The design uses two repositories. This public repo is the engine: the code, the 
 - A forbidden-terms list and secret patterns block a draft no matter what the model says.
 - Manual runs default to dry run. Scheduled runs publish once the `ENABLE_SCHEDULE` repository variable is `true`.
 - The kill switch is the `ENABLE_SCHEDULE` repository variable. Set it to `false` and the schedule stops.
-- The agent never comments, sends DMs or sends connection requests. LinkedIn's terms forbid automating them.
+- The agent never comments, sends DMs or sends connection requests, and it never reads LinkedIn. LinkedIn's terms forbid automating them. For engagement it only drafts from text you paste, and you send the draft yourself.
+- Engagement drafts run only on issues you opened with the `engage` label. The pasted text and the drafts never go into the Actions log or a commit, and closed engage issues are redacted after 30 days.
 
 ## Requirements
 
@@ -37,6 +42,7 @@ See [SETUP.md](SETUP.md).
 - `/linkedin-voice`: interviews you and writes the style guide the agent posts with, or updates it when a post missed.
 - `/linkedin-harvest`: reads your recent Claude Code sessions and proposes post ideas for your inbox, which you approve one by one.
 - `/linkedin-profile`: audits your LinkedIn profile from its PDF export and writes English and Turkish text for the headline, About, experience, skills and projects, with a source for every claim. You paste the result into LinkedIn; the API can't edit profiles.
+- `/linkedin-engage`: drafts replies, comments and message replies from text you paste, in your voice, on your computer. Nothing is saved.
 
 ## Disclaimer
 

@@ -1,0 +1,46 @@
+name: linkedin-engage
+on:
+  issues:
+    types: [opened, labeled]
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: linkedin-engage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  draft:
+    # Only issues you opened and labelled yourself. The engine checks this again before it calls Claude.
+    if: >-
+      github.event.issue.user.login == github.repository_owner &&
+      github.event.sender.login == github.repository_owner &&
+      ((github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'engage')) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'engage'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: data
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.ENGINE_REPO || 'mcozcn/linkedin-agent' }}
+          ref: ${{ vars.ENGINE_REF || 'v0.4.0' }}
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: engine/.nvmrc
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - run: npm ci
+        working-directory: engine
+      # Logs show only a status and counts; the pasted text and the drafts go to the issue alone.
+      - run: npm run engage
+        working-directory: engine
+        env:
+          DATA_DIR: ${{ github.workspace }}/data
+          GITHUB_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

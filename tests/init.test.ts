@@ -17,6 +17,10 @@ describe("initDataRepo", () => {
     for (const rel of [
       "agent.config.json",
       ".github/workflows/post.yml",
+      ".github/workflows/engage.yml",
+      ".github/workflows/engage-weekly.yml",
+      ".github/ISSUE_TEMPLATE/engage.yml",
+      "engage/watchlist.md",
       "ideas/inbox.md",
       "posts/.gitkeep",
       ".gitignore",
