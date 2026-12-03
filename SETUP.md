@@ -28,7 +28,19 @@ Replace `<you>` with your GitHub user name in the commands below.
 
    It saves three secrets with `gh`. Repeat every 60 days; the agent opens an issue 7 days before the token expires.
 
-6. Set the other secrets on the data repo:
+6. Give the agent access to Claude. Set one of these two secrets on the data repo.
+
+   With a Claude Pro or Max subscription, create a long-lived token (it opens a browser sign-in and prints the token), then paste it when `gh` asks:
+
+   ```bash
+   npx @anthropic-ai/claude-code setup-token
+   ```
+
+   ```bash
+   gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo <you>/linkedin-data
+   ```
+
+   Or, with an Anthropic API key:
 
    ```bash
    gh secret set ANTHROPIC_API_KEY --repo <you>/linkedin-data
@@ -36,7 +48,7 @@ Replace `<you>` with your GitHub user name in the commands below.
 
    Optionally set `GH_READ_TOKEN`: a fine-grained personal access token with read-only access to the repos the agent should learn from (Contents, Pull requests and Metadata: read). It is only needed for private repos.
 
-7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.1.0`).
+7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.2.0`).
 
 8. Write your voice. Open Claude Code in the data repo and run `/linkedin-voice`. Commit and push the style guide.
 

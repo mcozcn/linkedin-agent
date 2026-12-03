@@ -24,7 +24,7 @@ The design uses two repositories. This public repo is the engine: the code, the 
 ## Requirements
 
 - A GitHub account.
-- An Anthropic API key.
+- Access to Claude: a Claude Pro or Max subscription (a token from `claude setup-token`), or an Anthropic API key. The agent runs Claude Code in headless mode with no tools.
 - A LinkedIn Developer app. It must be linked to a Company Page; an empty page works.
 - Node 24 on your machine, for the one-time setup.
 

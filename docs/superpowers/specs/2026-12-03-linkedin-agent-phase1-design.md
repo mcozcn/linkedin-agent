@@ -27,7 +27,7 @@ Bütün proje dört aşamadan oluşur. Her aşamanın kendi spec'i ve planı olu
 | Çalışma ortamı | GitHub Actions + Claude Code skill'leri |
 | Bildirim | Private veri reposunda GitHub Issue |
 | Repo düzeni | Public motor reposu + private kişisel veri reposu |
-| Yığın | TypeScript, tsx, Vitest, zod, `@anthropic-ai/sdk` (önceki bir kardeş projeyle aynı) |
+| Yığın | TypeScript, tsx, Vitest, zod, Claude Code CLI (`claude -p`, araçsız; abonelik token'ı ya da API anahtarı, v0.2.0'dan beri) |
 
 ## Mimari
 
@@ -121,7 +121,7 @@ Her çalıştırma şu adımları sırayla işletir:
 - LinkedIn Developer uygulaması: "Share on LinkedIn" ve "Sign In with OpenID Connect" ürünleri. Uygulamanın bir LinkedIn Company Page'e bağlanması gerekir; boş bir sayfa yeterlidir.
 - `npm run auth` yerelde çalışır: `localhost` üzerinde bir callback sunucusu açar, tarayıcıda yetkilendirme sayfasını açar, kodu token'la değiştirir, `/v2/userinfo` ile kişi URN'sini alır. Ardından token'ı, URN'yi ve son kullanma tarihini `gh secret set` ile doğrudan private repoya kaydeder (`npm run auth -- --repo <sahip/repo>`). Token'ı ekrana yazdırmaz, diske de yazmaz.
 - Token 60 gün geçerlidir. Kişisel uygulamalara yenileme token'ı verilmediği için yenileme aynı komutla elle yapılır. Son kullanma tarihi `LINKEDIN_TOKEN_EXPIRES_AT` secret'ında tutulur.
-- Secret'lar (private repo): `ANTHROPIC_API_KEY`, `LINKEDIN_ACCESS_TOKEN`, `LINKEDIN_PERSON_URN`, `LINKEDIN_TOKEN_EXPIRES_AT`, `GH_READ_TOKEN` (kullanıcının diğer repolarındaki, private olanlar dahil, commit ve PR'ları okumak için salt-okunur, ince ayarlı PAT). Public motor reposunu çekmek için token gerekmez.
+- Secret'lar (private repo): `CLAUDE_CODE_OAUTH_TOKEN` ya da `ANTHROPIC_API_KEY`, `LINKEDIN_ACCESS_TOKEN`, `LINKEDIN_PERSON_URN`, `LINKEDIN_TOKEN_EXPIRES_AT`, `GH_READ_TOKEN` (kullanıcının diğer repolarındaki, private olanlar dahil, commit ve PR'ları okumak için salt-okunur, ince ayarlı PAT). Public motor reposunu çekmek için token gerekmez.
 
 ## Skill'ler
 

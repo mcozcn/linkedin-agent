@@ -1,26 +1,43 @@
 import { describe, it, expect, vi } from "vitest";
-import { createAskJson } from "../src/claude.js";
+import { claudeEnv, createAskJson, type RunClaude } from "../src/claude.js";
 import { ReviewSchema } from "../src/schemas.js";
 
-function fakeClient(res: Record<string, unknown>) {
-  const parse = vi.fn(async (_req: any) => res);
-  return { client: { beta: { messages: { parse } } } as any, parse };
+function fakeRun(stdout: string) {
+  return vi.fn<RunClaude>(async () => stdout);
 }
+const ask = (run: RunClaude) => createAskJson(run)({ schema: ReviewSchema, system: "S", user: "U" });
 
 describe("createAskJson", () => {
-  it("sends model, system and user, and returns parsed output", async () => {
-    const { client, parse } = fakeClient({ stop_reason: "end_turn", parsed_output: { pass: true, reasons: [] } });
-    const ask = createAskJson(client);
-    await expect(ask({ schema: ReviewSchema, system: "S", user: "U" })).resolves.toEqual({ pass: true, reasons: [] });
-    const req = parse.mock.calls[0][0];
-    expect(req.model).toBe("claude-opus-5-5");
-    expect(req.system).toBe("S");
-    expect(req.messages).toEqual([{ role: "user", content: "U" }]);
+  it("passes model, system, schema and no tools, sends user on stdin, and returns parsed output", async () => {
+    const run = fakeRun(JSON.stringify({ type: "result", is_error: false, structured_output: { pass: true, reasons: [] } }));
+    await expect(ask(run)).resolves.toEqual({ pass: true, reasons: [] });
+    const [args, input] = run.mock.calls[0];
+    expect(input).toBe("U");
+    const flag = (name: string) => args[args.indexOf(name) + 1];
+    expect(args[0]).toBe("-p");
+    expect(flag("--model")).toBe("claude-opus-5-5");
+    expect(flag("--system-prompt")).toBe("S");
+    expect(flag("--tools")).toBe("");
+    expect(flag("--output-format")).toBe("json");
+    const jsonSchema = JSON.parse(flag("--json-schema"));
+    expect(jsonSchema.type).toBe("object");
+    expect(jsonSchema.$schema).toBeUndefined();
+    expect(args).toContain("--strict-mcp-config");
   });
 
-  it("throws on refusal, max_tokens and missing output", async () => {
-    await expect(createAskJson(fakeClient({ stop_reason: "refusal", stop_details: { category: "x" } }).client)({ schema: ReviewSchema, system: "", user: "" })).rejects.toThrow("refused");
-    await expect(createAskJson(fakeClient({ stop_reason: "max_tokens" }).client)({ schema: ReviewSchema, system: "", user: "" })).rejects.toThrow("max_tokens");
-    await expect(createAskJson(fakeClient({ stop_reason: "end_turn", parsed_output: null }).client)({ schema: ReviewSchema, system: "", user: "" })).rejects.toThrow("no parseable output");
+  it("throws on CLI errors, missing output, schema mismatch and unreadable output", async () => {
+    await expect(ask(fakeRun(JSON.stringify({ is_error: true, subtype: "success", result: "Failed to authenticate" })))).rejects.toThrow("Failed to authenticate");
+    await expect(ask(fakeRun(JSON.stringify({ is_error: false })))).rejects.toThrow("no structured output");
+    await expect(ask(fakeRun(JSON.stringify({ is_error: false, structured_output: { pass: "yes" } })))).rejects.toThrow("did not match");
+    await expect(ask(fakeRun("not json"))).rejects.toThrow("unreadable");
+  });
+});
+
+describe("claudeEnv", () => {
+  it("drops empty auth variables and keeps set ones", () => {
+    const env = claudeEnv({ ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "t", PATH: "/bin" });
+    expect("ANTHROPIC_API_KEY" in env).toBe(false);
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("t");
+    expect(env.PATH).toBe("/bin");
   });
 });
