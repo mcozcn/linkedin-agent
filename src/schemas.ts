@@ -15,3 +15,14 @@ export const ReviewSchema = z.object({
   pass: z.boolean(),
   reasons: z.array(z.string()).describe("One short reason per problem; empty when pass is true"),
 });
+
+export const EngageDraftsSchema = z.object({
+  drafts: z
+    .array(
+      z.object({
+        text: z.string().describe("The full draft, plain text, ready to paste into LinkedIn"),
+        note: z.string().describe("One short sentence on the approach this draft takes"),
+      }),
+    )
+    .describe("2 or 3 drafts that take clearly different approaches"),
+});
