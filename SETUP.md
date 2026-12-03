@@ -71,3 +71,5 @@ Replace `<you>` with your GitHub user name in the commands below.
     ```
 
 12. Weekly: run `/linkedin-harvest` in the data repo, and add ideas to `ideas/inbox.md` whenever you have one.
+
+13. Optional: improve your profile. On your LinkedIn profile page choose **More > Save to PDF**, put the file in the data repo's `profile/input/` folder (git ignores it), then run `/linkedin-profile` in Claude Code there. Data repos created before v0.3.0 need the skill copied from the engine's `skills/linkedin-profile/` into `.claude/skills/linkedin-profile/` and the line `profile/input/` added to `.gitignore`.

@@ -36,6 +36,7 @@ See [SETUP.md](SETUP.md).
 
 - `/linkedin-voice`: interviews you and writes the style guide the agent posts with, or updates it when a post missed.
 - `/linkedin-harvest`: reads your recent Claude Code sessions and proposes post ideas for your inbox, which you approve one by one.
+- `/linkedin-profile`: audits your LinkedIn profile from its PDF export and writes English and Turkish text for the headline, About, experience, skills and projects, with a source for every claim. You paste the result into LinkedIn; the API can't edit profiles.
 
 ## Disclaimer
 
