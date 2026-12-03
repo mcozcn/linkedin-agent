@@ -5,6 +5,7 @@
   "license": "MIT",
   "scripts": {
     "post": "tsx src/main.ts",
+    "engage": "tsx src/engage-main.ts",
     "auth": "tsx --env-file-if-exists=.env src/auth.ts",
     "init": "tsx src/init-cli.ts",
     "test": "vitest run",
