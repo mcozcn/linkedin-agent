@@ -26,3 +26,15 @@ export const EngageDraftsSchema = z.object({
     )
     .describe("2 or 3 drafts that take clearly different approaches"),
 });
+
+export const WeeklySuggestionsSchema = z.object({
+  topics: z.array(z.string()).describe("2 or 3 topics to engage around this week, one line each"),
+  articles: z
+    .array(
+      z.object({
+        id: z.string().describe("The id of an article, copied verbatim from the list"),
+        idea: z.string().describe("One sentence: what the author could add in a comment"),
+      }),
+    )
+    .describe("3 to 5 articles worth commenting on, best first"),
+});
