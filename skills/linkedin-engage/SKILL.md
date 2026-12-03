@@ -50,4 +50,4 @@ Check every draft before you show it. Rewrite or drop any draft that breaks one:
 
 ## On the phone
 
-The same drafts are available without a computer: in the data repo on GitHub, open a new issue with the **Engage** form. The drafts arrive as a comment and the issue closes. After 30 days the weekly job replaces the issue text with `[silindi]` and deletes the drafts.
+The same drafts are available without a computer: in the data repo on GitHub, open a new issue with the **Engage** form. The drafts arrive as a comment and the issue closes. After 30 days a weekly cleanup job, which runs whether or not `ENABLE_SCHEDULE` is set, replaces the issue text with `[silindi]` and deletes the drafts.

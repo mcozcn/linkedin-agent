@@ -22,9 +22,9 @@ Engagement uses the same data repo. Open an issue with the Engage form and paste
 - The record of a post is committed before publishing, so a retry never double-posts.
 - A forbidden-terms list and secret patterns block a draft no matter what the model says.
 - Manual runs default to dry run. Scheduled runs publish once the `ENABLE_SCHEDULE` repository variable is `true`.
-- The kill switch is the `ENABLE_SCHEDULE` repository variable. Set it to `false` and the schedule stops.
+- The kill switch is the `ENABLE_SCHEDULE` repository variable. Set it to `false` and scheduled posting and the weekly suggestion list stop. The weekly redaction of old engage issues keeps running.
 - The agent never comments, sends DMs or sends connection requests, and it never reads LinkedIn. LinkedIn's terms forbid automating them. For engagement it only drafts from text you paste, and you send the draft yourself.
-- Engagement drafts run only on issues you opened with the `engage` label. The pasted text and the drafts never go into the Actions log or a commit, and closed engage issues are redacted after 30 days.
+- Engagement drafts run only on issues you opened with the `engage` label. The pasted text and the drafts never go into the Actions log or a commit, and closed engage issues are redacted after 30 days by a weekly job that runs whether or not `ENABLE_SCHEDULE` is set.
 
 ## Requirements
 
