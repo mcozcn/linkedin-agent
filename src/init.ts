@@ -1,7 +1,7 @@
 import { cp, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-const SKILLS = ["linkedin-voice", "linkedin-harvest"];
+const SKILLS = ["linkedin-voice", "linkedin-harvest", "linkedin-profile"];
 
 export async function initDataRepo(engineRoot: string, target: string): Promise<void> {
   await mkdir(target, { recursive: true });

@@ -9,7 +9,7 @@ import { PENDING_MARKER } from "../src/pipeline.js";
 const engineRoot = process.cwd();
 
 describe("initDataRepo", () => {
-  it("copies the template and both skills into an empty folder (a bare .git is fine)", async () => {
+  it("copies the template and all skills into an empty folder (a bare .git is fine)", async () => {
     const target = await mkdtemp(join(tmpdir(), "la-init-"));
     await mkdir(join(target, ".git"));
     await initDataRepo(engineRoot, target);
@@ -22,10 +22,12 @@ describe("initDataRepo", () => {
       ".claude/skills/linkedin-voice/SKILL.md",
       ".claude/skills/linkedin-harvest/SKILL.md",
       ".claude/skills/linkedin-harvest/extract.mjs",
+      ".claude/skills/linkedin-profile/SKILL.md",
     ]) {
       await expect(stat(join(target, rel)), rel).resolves.toBeTruthy();
     }
     expect(await readFile(join(target, "voice/style-guide.md"), "utf8")).toContain(PENDING_MARKER);
+    expect((await readFile(join(target, ".gitignore"), "utf8")).split("\n")).toContain("profile/input/");
   });
 
   it("ships a config that passes validation", async () => {
