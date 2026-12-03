@@ -25,7 +25,7 @@ Kullanıcının LinkedIn etkileşimleri için taslak üreten bir asistan. Taslak
 | Yaklaşım | Motorda ortak çekirdek, iki giriş noktası (A). Ayrı uygulamalar (B) ve yalnızca Issue (C) reddedildi. |
 | Giriş noktaları | Telefon: private repoda Issue formu + GitHub Actions. Bilgisayar: `/linkedin-engage` skill'i. |
 | Haftalık liste | Her Pazartesi 09:00 İstanbul, otomatik Issue, `ENABLE_SCHEDULE` değişkenine bağlı |
-| Saklama | Taslaklar yazılınca Issue kapanır. 30 günden eski etkileşim Issue'larının gövdesi "[silindi]" yapılır ve bot yorumları silinir. Mesajlar hiçbir dosyaya ya da commit'e yazılmaz. |
+| Saklama | Taslaklar yazılınca Issue kapanır. 30 günden eski etkileşim Issue'larının gövdesi "[silindi]" yapılır ve bot yorumları silinir. Bu temizlik her hafta, `ENABLE_SCHEDULE` değişkeninden bağımsız ayrı bir işte çalışır. Mesajlar hiçbir dosyaya ya da commit'e yazılmaz. |
 | Kontrol modeli | Yok. Son kontrol kullanıcının kendisi; yalnızca kodla uygulanan kesin kurallar var. |
 | Sürüm | Motor `v0.4.0`. Veri reposundaki bütün workflow'lar `v0.4.0`'a geçer. |
 
@@ -35,16 +35,17 @@ Motor (public):
 
 - `src/engage/draft.ts`: çekirdek. Girdi: tür, yapıştırılan metin, isteğe bağlı bağlam, stil rehberi, koruma ayarları. Çıktı: kurallardan geçen 2–3 taslak ve her biri için kısa not, ya da hiçbiri geçmediyse gerekçe.
 - `src/engage/issue.ts`: Issue formu gövdesini okur (tür, metin, bağlam) ve taslak yorumunu biçimlendirir.
-- `src/engage/weekly.ts`: haftalık öneri listesini üretir ve eski etkileşim Issue'larını temizler.
-- `src/engage-main.ts` (`npm run engage`), `src/weekly-main.ts` (`npm run weekly`): workflow giriş noktaları.
+- `src/engage/weekly.ts`: haftalık öneri listesini üretir; eski etkileşim Issue'larını temizleyen fonksiyonu da içerir.
+- `src/fence.ts`: güvenilmeyen metinden `<source_material>` etiketlerini, iç içe yazılmış olanlar dahil, tamamen temizleyen ortak yardımcı. 1. aşamanın istemleri de bunu kullanır.
+- `src/engage-main.ts` (`npm run engage`), `src/weekly-main.ts` (`npm run weekly`), `src/cleanup-main.ts` (`npm run cleanup`): workflow giriş noktaları.
 - `skills/linkedin-engage/SKILL.md`: bilgisayardaki skill. `npm run init` onu da kopyalar.
 - Mevcut modüller yeniden kullanılır: `claude.ts` (`askJson`), `review.ts` (yasaklı kelime, gizli anahtar, link kuralları), `sources/rss.ts`, `settings.ts`, `ideas.ts`, `posts.ts`, `notify.ts`.
 
 Veri reposu şablonu:
 
 - `.github/ISSUE_TEMPLATE/engage.yml`: Issue formu. Alanlar: tür (açılır liste: reply, comment, dm), metin (zorunlu), bağlam (isteğe bağlı). Form Issue'ya `engage` etiketini ekler.
-- `.github/workflows/engage.yml`: `engage` etiketli Issue açılınca ya da etiket eklenince çalışır.
-- `.github/workflows/engage-weekly.yml`: Pazartesi 06:00 UTC (09:00 İstanbul) ve elle tetikleme.
+- `.github/workflows/engage.yml`: Issue'ya `engage` etiketi eklenince çalışır (form ile açılan Issue da bu olayı üretir; yalnızca bu olayı dinlemek çift çalışmayı önler).
+- `.github/workflows/engage-weekly.yml`: Pazartesi 06:00 UTC (09:00 İstanbul) ve elle tetikleme. İki iş: `cleanup` her zaman çalışır, `suggest` `ENABLE_SCHEDULE`'a bağlıdır.
 - `engage/watchlist.md`: kullanıcının takip ettiği kişiler ve konular, elle doldurulur.
 
 ## Akışlar
