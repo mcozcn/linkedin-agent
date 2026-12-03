@@ -1,4 +1,5 @@
 import type { AskJson } from "./claude.js";
+import { stripFenceTags } from "./fence.js";
 import { hardRuleViolations, linkViolations, reviewDraft } from "./review.js";
 import { DraftSchema } from "./schemas.js";
 import type { GuardSettings } from "./settings.js";
@@ -27,7 +28,7 @@ export async function writeDraft(args: {
     `REQUIRED LANGUAGE: ${args.language}`,
     `STYLE GUIDE:\n${args.styleGuide}`,
     `ANGLE: ${args.selection.angle}`,
-    `SOURCE MATERIAL:\n<source_material>\n${[args.candidate.title, args.candidate.detail].join("\n")}\n</source_material>`,
+    `SOURCE MATERIAL:\n<source_material>\n${stripFenceTags([args.candidate.title, args.candidate.detail].join("\n"))}\n</source_material>`,
   ];
   if (args.feedback?.length) {
     parts.push(`An editor rejected the previous draft for these reasons. Fix every one:\n${args.feedback.map((f) => `- ${f}`).join("\n")}`);

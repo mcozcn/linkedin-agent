@@ -1,6 +1,7 @@
 import { appendFile } from "node:fs/promises";
 import { createAskJson } from "./claude.js";
 import { requireEnv } from "./config.js";
+import { plainLine } from "./engage/issue.js";
 import { runWeekly } from "./engage/weekly.js";
 import { createIssuesClient } from "./github-issues.js";
 import { createGithubNotifier } from "./notify.js";
@@ -31,7 +32,7 @@ try {
   console.error(`::error::${message}`);
   const runUrl = process.env.GITHUB_RUN_ID ? `\n\nRun: ${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}` : "";
   await notifier
-    .notify({ title: "[linkedin-agent] Weekly engage list failed", body: `${message}${runUrl}`, dedupe: true })
+    .notify({ title: "[linkedin-agent] Weekly engage list failed", body: `${plainLine(message).slice(0, 500)}${runUrl}`, dedupe: true })
     .catch((e) => console.error(`Notification failed: ${(e as Error).message}`));
   process.exitCode = 1;
 }

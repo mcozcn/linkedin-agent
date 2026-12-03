@@ -1,10 +1,11 @@
 import type { AskJson } from "./claude.js";
+import { stripFenceTags } from "./fence.js";
 import { toLittleText } from "./linkedin.js";
 import { ReviewSchema } from "./schemas.js";
 import type { GuardSettings } from "./settings.js";
 import type { Candidate, Language, ReviewResult } from "./types.js";
 
-const SECRET_PATTERNS: RegExp[] = [
+export const SECRET_PATTERNS: RegExp[] = [
   /sk-ant-[A-Za-z0-9_-]{10,}/,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/,
@@ -63,7 +64,7 @@ export async function reviewDraft(args: {
   language: Language;
 }): Promise<ReviewResult> {
   const source = [args.candidate.title, args.candidate.detail, args.candidate.url].filter(Boolean).join("\n");
-  const user = `REQUIRED LANGUAGE: ${args.language}\n\nSTYLE GUIDE:\n${args.styleGuide}\n\nSOURCE MATERIAL:\n<source_material>\n${source}\n</source_material>\n\nPOST:\n${args.text}`;
+  const user = `REQUIRED LANGUAGE: ${args.language}\n\nSTYLE GUIDE:\n${args.styleGuide}\n\nSOURCE MATERIAL:\n<source_material>\n${stripFenceTags(source)}\n</source_material>\n\nPOST:\n${args.text}`;
   const r = await args.askJson({ schema: ReviewSchema, system: SYSTEM, user });
   const pass = r.pass && r.reasons.length === 0;
   if (!pass && r.reasons.length === 0) return { pass: false, reasons: ["Reviewer rejected without giving a reason."] };

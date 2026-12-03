@@ -5,13 +5,13 @@ import { localDate, weekStart } from "../config.js";
 import type { GithubIssue, IssuesClient } from "../github-issues.js";
 import { parseOpenIdeas } from "../ideas.js";
 import type { Notifier } from "../notify.js";
+import { stripFenceTags } from "../fence.js";
 import { loadPosts, recentTopics } from "../posts.js";
 import { linkViolations } from "../review.js";
 import { WeeklySuggestionsSchema } from "../schemas.js";
 import { loadSettings } from "../settings.js";
 import { fetchRssCandidates } from "../sources/rss.js";
 import type { Candidate } from "../types.js";
-import { FENCE_TAGS } from "./draft.js";
 import { ENGAGE_LABEL, plainLine, REDACTED, RETENTION_DAYS } from "./issue.js";
 
 export const WATCHLIST_PATH = "engage/watchlist.md";
@@ -60,8 +60,8 @@ function usable(s: string): boolean {
 export async function suggestWeekly(args: { askJson: AskJson; ideas: string[]; recent: string[]; articles: Candidate[] }): Promise<WeeklySuggestions> {
   const articleList = args.articles.filter((c) => safeHref(c.url) !== null);
   if (!args.ideas.length && !args.recent.length && !articleList.length) return { topics: [], articles: [] };
-  const list = (xs: string[]) => (xs.length ? xs.map((x) => `- ${x.replace(FENCE_TAGS, "")}`).join("\n") : "(none)");
-  const articles = articleList.map((c) => `[${c.id}] ${c.title}\n${c.detail.slice(0, 500)}`.replace(FENCE_TAGS, "")).join("\n\n") || "(none)";
+  const list = (xs: string[]) => (xs.length ? xs.map((x) => `- ${stripFenceTags(x)}`).join("\n") : "(none)");
+  const articles = articleList.map((c) => stripFenceTags(`[${c.id}] ${c.title}\n${c.detail.slice(0, 500)}`)).join("\n\n") || "(none)";
   const user = [
     `OPEN IDEAS:\n<source_material>\n${list(args.ideas)}\n</source_material>`,
     `RECENT POST TOPICS:\n${list(args.recent)}`,
@@ -127,7 +127,11 @@ export function formatWeeklyBody(args: { suggestions: WeeklySuggestions; watchli
 
   lines.push("", "## Worth a comment", "");
   if (articles.length) {
-    for (const a of articles) lines.push(`- ${plainLine(a.candidate.title)}`, `  ${safeHref(a.candidate.url) ?? ""}`, `  Idea: ${plainLine(a.idea)}`);
+    for (const a of articles) {
+      // An autolink: new URL() keeps [ ] ( ) in a path, which bare Markdown would render as a link with other text. It percent-encodes < and >.
+      const href = safeHref(a.candidate.url);
+      lines.push(`- ${plainLine(a.candidate.title)}`, ...(href ? [`  <${href}>`] : []), `  Idea: ${plainLine(a.idea)}`);
+    }
   } else {
     lines.push("- (no fresh articles from your RSS feeds)");
   }

@@ -88,6 +88,8 @@ export function plainLine(s: string): string {
   return s
     .replace(/\s+/g, " ")
     .trim()
+    // "&" first, so a pasted entity such as &#64; shows as text instead of decoding to "@" after the escaping below.
+    .replace(/&/g, "&amp;")
     .replace(/[\\`*_[\]<>!#|~]/g, (c) => `\\${c}`)
     .replace(/@/g, "@​");
 }

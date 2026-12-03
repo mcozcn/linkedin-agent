@@ -1,10 +1,12 @@
 import type { AskJson } from "../claude.js";
-import { hardRuleViolations, linkViolations } from "../review.js";
+import { stripFenceTags } from "../fence.js";
+import { hardRuleViolations, linkViolations, SECRET_PATTERNS } from "../review.js";
 import { EngageDraftsSchema } from "../schemas.js";
 import type { EngageInput, EngageType } from "./issue.js";
 
 export const ENGAGE_LIMITS: Record<EngageType, number> = { reply: 1250, comment: 1250, dm: 2000 };
 const MAX_DRAFTS = 3;
+const MAX_NOTE_CHARS = 200;
 
 export interface EngageDraft {
   text: string;
@@ -28,19 +30,23 @@ const BY_TYPE: Record<EngageType, string> = {
   dm: `The source material is a direct message sent to the author. Never make a commitment on the author's behalf. Every decision (a price, a date, a meeting, accepting work, availability) stays open as a placeholder in the form [karar: what needs deciding], which the author fills in before sending.`,
 };
 
-// Pasted text cannot close its own fence or open the author's note.
-export const FENCE_TAGS = /<\/?(source_material|author_note)>/gi;
-
 export function buildEngagePrompt(input: EngageInput, styleGuide: string): { system: string; user: string } {
   const parts = [`TYPE: ${input.type}`, `CHARACTER LIMIT: ${ENGAGE_LIMITS[input.type]} per draft`, `STYLE GUIDE:\n${styleGuide}`];
-  if (input.context) parts.push(`AUTHOR'S NOTE:\n<author_note>\n${input.context.replace(FENCE_TAGS, "")}\n</author_note>`);
-  parts.push(`SOURCE MATERIAL:\n<source_material>\n${input.text.replace(FENCE_TAGS, "")}\n</source_material>`);
+  if (input.context) parts.push(`AUTHOR'S NOTE:\n<author_note>\n${stripFenceTags(input.context)}\n</author_note>`);
+  parts.push(`SOURCE MATERIAL:\n<source_material>\n${stripFenceTags(input.text)}\n</source_material>`);
   return { system: `${COMMON}\n${BY_TYPE[input.type]}`, user: parts.join("\n\n") };
 }
 
 export function engageViolations(text: string, type: EngageType, forbiddenTerms: string[]): string[] {
   if (!text.trim()) return ["The draft is empty."];
   return [...linkViolations(text), ...hardRuleViolations(text, { forbiddenTerms, maxChars: ENGAGE_LIMITS[type] })];
+}
+
+/** The note is shown next to the draft, so it gets the same link and secret checks; a note that fails is dropped, not the draft. */
+export function safeNote(note: string): string {
+  const n = note.trim();
+  if (linkViolations(n).length || SECRET_PATTERNS.some((p) => p.test(n))) return "";
+  return n.slice(0, MAX_NOTE_CHARS);
 }
 
 export async function draftEngagement(args: {
@@ -58,7 +64,7 @@ export async function draftEngagement(args: {
     const text = d.text.trim();
     const violations = engageViolations(text, args.input.type, args.forbiddenTerms);
     if (violations.length) reasons.push(...violations.map((r) => `Draft ${i + 1}: ${r}`));
-    else kept.push({ text, note: d.note.trim() });
+    else kept.push({ text, note: safeNote(d.note) });
   });
   if (kept.length) return { ok: true, drafts: kept, dropped: candidates.length - kept.length };
   return { ok: false, reasons: reasons.length ? reasons : ["Claude returned no drafts."] };

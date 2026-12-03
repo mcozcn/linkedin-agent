@@ -1,4 +1,5 @@
 import type { AskJson } from "./claude.js";
+import { stripFenceTags } from "./fence.js";
 import { SelectionSchema } from "./schemas.js";
 import type { Candidate, Language, Selection } from "./types.js";
 
@@ -19,7 +20,7 @@ export async function selectTopic(args: {
     .map((c) => `[${c.id}] (${c.kind}) ${c.title}\n${c.detail.slice(0, 800)}${c.url ? `\n${c.url}` : ""}`)
     .join("\n\n");
   const recent = args.recentTopics.length ? args.recentTopics.map((t) => `- ${t}`).join("\n") : "(none)";
-  const user = `POST LANGUAGE: ${args.language}\n\nRECENTLY COVERED TOPICS:\n${recent}\n\nCANDIDATES:\n<source_material>\n${list}\n</source_material>`;
+  const user = `POST LANGUAGE: ${args.language}\n\nRECENTLY COVERED TOPICS:\n${recent}\n\nCANDIDATES:\n<source_material>\n${stripFenceTags(list)}\n</source_material>`;
 
   const s = await args.askJson({ schema: SelectionSchema, system: SYSTEM, user });
   const candidate = args.candidates.find((c) => c.id === s.candidateId);

@@ -73,6 +73,11 @@ describe("plainLine", () => {
     expect(out).not.toContain("![");
     expect(out).not.toContain("\n");
   });
+
+  it("escapes & so entities stay text after GitHub decodes them", () => {
+    expect(plainLine("&#64;alice")).toBe("&amp;\\#64;alice");
+    expect(plainLine("&lt;b&gt;")).toBe("&amp;lt;b&amp;gt;");
+  });
 });
 
 describe("formatDraftsComment", () => {
@@ -91,6 +96,12 @@ describe("formatDraftsComment", () => {
     expect(c).toContain("**Draft 1** (28/1250 characters): Direct");
     expect(c).toContain("1 more draft broke a hard rule");
     expect(c).toContain("[silindi]");
+  });
+
+  it("omits the note cleanly when it is empty", () => {
+    const c = formatDraftsComment({ type: "reply", limit: 1250, dropped: 0, drafts: [{ text: "Hi", note: "" }] });
+    expect(c).toContain("**Draft 1** (2/1250 characters)\n\n```text\nHi\n```");
+    expect(c).not.toContain("characters):");
   });
 
   it("opens a longer fence when a draft contains ```", () => {
