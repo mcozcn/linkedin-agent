@@ -29,7 +29,7 @@ const BY_TYPE: Record<EngageType, string> = {
 };
 
 // Pasted text cannot close its own fence or open the author's note.
-const FENCE_TAGS = /<\/?(source_material|author_note)>/gi;
+export const FENCE_TAGS = /<\/?(source_material|author_note)>/gi;
 
 export function buildEngagePrompt(input: EngageInput, styleGuide: string): { system: string; user: string } {
   const parts = [`TYPE: ${input.type}`, `CHARACTER LIMIT: ${ENGAGE_LIMITS[input.type]} per draft`, `STYLE GUIDE:\n${styleGuide}`];

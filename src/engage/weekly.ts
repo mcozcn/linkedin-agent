@@ -11,6 +11,7 @@ import { WeeklySuggestionsSchema } from "../schemas.js";
 import { loadSettings } from "../settings.js";
 import { fetchRssCandidates } from "../sources/rss.js";
 import type { Candidate } from "../types.js";
+import { FENCE_TAGS } from "./draft.js";
 import { ENGAGE_LABEL, plainLine, REDACTED, RETENTION_DAYS } from "./issue.js";
 
 export const WATCHLIST_PATH = "engage/watchlist.md";
@@ -40,14 +41,27 @@ Pick 2 or 3 topics the author should engage around this week, based on the open 
 Pick 3 to 5 articles worth commenting on, best first. For each, write one sentence on what the author could add in a comment: an experience, a number or a pointed question. Copy each article id verbatim from the list.
 Plain text only. Never include a link, URL or web address.`;
 
+const UNSAFE_LINK = /[\s\u0000-\u001f\u007f]/;
+
+/** The normalised link, or null when the raw link hides whitespace or control characters that URL parsing would strip. */
+function safeHref(link: string | undefined): string | null {
+  if (!link || UNSAFE_LINK.test(link)) return null;
+  try {
+    return new URL(link).href;
+  } catch {
+    return null;
+  }
+}
+
 function usable(s: string): boolean {
   return s.trim() !== "" && linkViolations(s).length === 0;
 }
 
 export async function suggestWeekly(args: { askJson: AskJson; ideas: string[]; recent: string[]; articles: Candidate[] }): Promise<WeeklySuggestions> {
-  if (!args.ideas.length && !args.recent.length && !args.articles.length) return { topics: [], articles: [] };
-  const list = (xs: string[]) => (xs.length ? xs.map((x) => `- ${x}`).join("\n") : "(none)");
-  const articles = args.articles.map((c) => `[${c.id}] ${c.title}\n${c.detail.slice(0, 500)}`).join("\n\n") || "(none)";
+  const articleList = args.articles.filter((c) => safeHref(c.url) !== null);
+  if (!args.ideas.length && !args.recent.length && !articleList.length) return { topics: [], articles: [] };
+  const list = (xs: string[]) => (xs.length ? xs.map((x) => `- ${x.replace(FENCE_TAGS, "")}`).join("\n") : "(none)");
+  const articles = articleList.map((c) => `[${c.id}] ${c.title}\n${c.detail.slice(0, 500)}`.replace(FENCE_TAGS, "")).join("\n\n") || "(none)";
   const user = [
     `OPEN IDEAS:\n<source_material>\n${list(args.ideas)}\n</source_material>`,
     `RECENT POST TOPICS:\n${list(args.recent)}`,
@@ -55,7 +69,7 @@ export async function suggestWeekly(args: { askJson: AskJson; ideas: string[]; r
   ].join("\n\n");
 
   const out = await args.askJson({ schema: WeeklySuggestionsSchema, system: SYSTEM, user });
-  const byId = new Map(args.articles.map((c) => [c.id, c]));
+  const byId = new Map(articleList.map((c) => [c.id, c]));
   const picked: WeeklySuggestions["articles"] = [];
   for (const a of out.articles) {
     const candidate = byId.get(a.id);
@@ -113,7 +127,7 @@ export function formatWeeklyBody(args: { suggestions: WeeklySuggestions; watchli
 
   lines.push("", "## Worth a comment", "");
   if (articles.length) {
-    for (const a of articles) lines.push(`- ${plainLine(a.candidate.title)}`, `  ${a.candidate.url ?? ""}`, `  Idea: ${plainLine(a.idea)}`);
+    for (const a of articles) lines.push(`- ${plainLine(a.candidate.title)}`, `  ${safeHref(a.candidate.url) ?? ""}`, `  Idea: ${plainLine(a.idea)}`);
   } else {
     lines.push("- (no fresh articles from your RSS feeds)");
   }
