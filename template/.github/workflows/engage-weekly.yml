@@ -10,11 +10,43 @@ concurrency:
   group: linkedin-engage-weekly
   cancel-in-progress: false
 jobs:
-  weekly:
-    # The schedule does nothing until the repo variable ENABLE_SCHEDULE is "true".
+  cleanup:
+    # Redaction of engage issues closed more than 30 days ago. It runs every week, with or without ENABLE_SCHEDULE.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: data
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.ENGINE_REPO || 'mcozcn/linkedin-agent' }}
+          ref: ${{ vars.ENGINE_REF || 'v0.4.0' }}
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: engine/.nvmrc
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - run: npm ci
+        working-directory: engine
+      - run: npm run cleanup
+        working-directory: engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+  suggest:
+    # The weekly suggestion list does nothing on schedule until the repo variable ENABLE_SCHEDULE is "true".
     if: github.event_name != 'schedule' || vars.ENABLE_SCHEDULE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:

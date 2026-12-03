@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BOT_LOGIN, cleanupEngageIssues, formatWeeklyBody, isExpiredEngageIssue, parseWatchlist, runWeekly, suggestWeekly } from "../src/engage/weekly.js";
+import { BOT_LOGIN, cleanupEngageIssues, formatWeeklyBody, isExpiredEngageIssue, parseWatchlist, runCleanup, runWeekly, suggestWeekly } from "../src/engage/weekly.js";
 import type { GithubComment, GithubIssue, IssuesClient } from "../src/github-issues.js";
 import type { Notification } from "../src/notify.js";
 import type { Candidate } from "../src/types.js";
@@ -112,18 +112,18 @@ describe("hardening", () => {
     const r = await suggestWeekly({ askJson: ask as any, ideas: ["An idea"], recent: [], articles: [evil, art(1)] });
     expect(r.articles).toEqual([]);
     expect(ask.mock.calls[0][0].user).not.toContain("evil.test");
-    const body = formatWeeklyBody({ suggestions: { topics: [], articles: [{ candidate: { ...art(1), url: "https://ex.test/a b" }, idea: "x" }] }, watchlist: [], sourceErrors: [], cleanup: { redacted: 0, commentsDeleted: 0, errors: [] } });
+    const body = formatWeeklyBody({ suggestions: { topics: [], articles: [{ candidate: { ...art(1), url: "https://ex.test/a b" }, idea: "x" }] }, watchlist: [], sourceErrors: [] });
     expect(body).not.toContain("https://ex.test/a b");
   });
 
   it("renders the normalised href", () => {
-    const body = formatWeeklyBody({ suggestions: { topics: [], articles: [{ candidate: { ...art(1), url: "HTTPS://Ex.Test" }, idea: "x" }] }, watchlist: [], sourceErrors: [], cleanup: { redacted: 0, commentsDeleted: 0, errors: [] } });
+    const body = formatWeeklyBody({ suggestions: { topics: [], articles: [{ candidate: { ...art(1), url: "HTTPS://Ex.Test" }, idea: "x" }] }, watchlist: [], sourceErrors: [] });
     expect(body).toContain("  <https://ex.test/>\n");
   });
 
   it("renders the href as an autolink, so brackets in the path cannot form a link with other text", () => {
     const url = "https://x.com/[click](https://evil.com/)";
-    const body = formatWeeklyBody({ suggestions: { topics: [], articles: [{ candidate: { ...art(1), url }, idea: "x" }] }, watchlist: [], sourceErrors: [], cleanup: { redacted: 0, commentsDeleted: 0, errors: [] } });
+    const body = formatWeeklyBody({ suggestions: { topics: [], articles: [{ candidate: { ...art(1), url }, idea: "x" }] }, watchlist: [], sourceErrors: [] });
     expect(body).toContain(`  <${new URL(url).href}>\n`);
     expect(body).not.toMatch(/^\s*https:/m);
   });
@@ -163,17 +163,16 @@ async function weeklyDataDir() {
 }
 
 describe("runWeekly", () => {
-  it("posts one weekly issue with topics, articles, watchlist, source errors and cleanup, and logs only counts", async () => {
+  it("posts one weekly issue with topics, articles, watchlist and source errors, and logs only counts", async () => {
     const ask = vi.fn(async (_args: any) => ({
       topics: ["Testing AI agents"],
       articles: [{ id: "rss:https://ex.test/agents", idea: "Share how you keep agent runs reproducible." }],
     }));
     const notifier = { notify: vi.fn(async (_n: Notification) => {}) };
-    const issues = fakeIssues([closed(1)]);
     const lines: string[] = [];
-    const r = await runWeekly({ askJson: ask as any, issues, notifier, dataDir: await weeklyDataDir(), now: NOW, fetchFn: fetchFn as any, log: (l) => lines.push(l) });
+    const r = await runWeekly({ askJson: ask as any, notifier, dataDir: await weeklyDataDir(), now: NOW, fetchFn: fetchFn as any, log: (l) => lines.push(l) });
 
-    expect(r).toEqual({ topics: 1, articles: 1, watchlist: 1, sourceErrors: 1, cleanup: { redacted: 1, commentsDeleted: 0, errors: [] } });
+    expect(r).toEqual({ topics: 1, articles: 1, watchlist: 1, sourceErrors: 1 });
     expect(notifier.notify).toHaveBeenCalledTimes(1);
     const n = notifier.notify.mock.calls[0][0];
     expect(n.title).toBe("[linkedin-agent] Engage: week of 2026-11-30");
@@ -185,25 +184,35 @@ describe("runWeekly", () => {
       "Share how you keep agent runs reproducible.",
       "- [ ] Jane Doe: platform engineering",
       "https://down.test/rss: HTTP 503",
-      "1 engage issue(s) older than 30 days redacted",
     ]) {
       expect(n.body).toContain(s);
     }
+    expect(n.body).not.toContain("Cleanup");
     const log = lines.join("\n");
     expect(log).toContain("1 article(s)");
     expect(log).not.toContain("Agents in CI");
   });
+});
 
-  it("still cleans up when Claude fails", async () => {
-    const ask = vi.fn(async (_args: any) => {
-      throw new Error("Claude CLI error (timeout)");
+describe("runCleanup", () => {
+  it("redacts expired engage issues on its own and logs only counts", async () => {
+    const issues = fakeIssues([closed(1, { body: "### Text\n\nsecret pasted text" }), closed(2, { closed_at: daysAgo(5) })], {
+      1: [{ id: 11, user: { login: BOT_LOGIN } }],
     });
-    const notifier = { notify: vi.fn(async (_n: Notification) => {}) };
+    const lines: string[] = [];
+    const r = await runCleanup({ issues, now: NOW, log: (l) => lines.push(l) });
+    expect(r).toEqual({ redacted: 1, commentsDeleted: 1, errors: [] });
+    expect(issues.updateBody.mock.calls).toEqual([[1, "[silindi]"]]);
+    expect(issues.deleteComment).toHaveBeenCalledWith(11);
+    expect(lines).toEqual(["cleanup: 1 issue(s) redacted, 1 comment(s) deleted, 0 error(s)"]);
+  });
+
+  it("reports a failed issue as a count, not its message", async () => {
     const issues = fakeIssues([closed(1)]);
-    await expect(
-      runWeekly({ askJson: ask as any, issues, notifier, dataDir: await weeklyDataDir(), now: NOW, fetchFn: fetchFn as any, log: () => {} }),
-    ).rejects.toThrow("Claude CLI error");
-    expect(issues.updateBody).toHaveBeenCalledWith(1, "[silindi]");
-    expect(notifier.notify).not.toHaveBeenCalled();
+    issues.updateBody.mockRejectedValueOnce(new Error("GitHub issues PATCH failed (403): body text"));
+    const lines: string[] = [];
+    const r = await runCleanup({ issues, now: NOW, log: (l) => lines.push(l) });
+    expect(r.errors).toHaveLength(1);
+    expect(lines.join("\n")).toBe("cleanup: 0 issue(s) redacted, 0 comment(s) deleted, 1 error(s)");
   });
 });

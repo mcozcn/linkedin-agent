@@ -3,9 +3,9 @@ import { join } from "node:path";
 import type { AskJson } from "../claude.js";
 import { localDate, weekStart } from "../config.js";
 import type { GithubIssue, IssuesClient } from "../github-issues.js";
+import { stripFenceTags } from "../fence.js";
 import { parseOpenIdeas } from "../ideas.js";
 import type { Notifier } from "../notify.js";
-import { stripFenceTags } from "../fence.js";
 import { loadPosts, recentTopics } from "../posts.js";
 import { linkViolations } from "../review.js";
 import { WeeklySuggestionsSchema } from "../schemas.js";
@@ -120,7 +120,14 @@ export async function cleanupEngageIssues(issues: IssuesClient, now: Date): Prom
   return result;
 }
 
-export function formatWeeklyBody(args: { suggestions: WeeklySuggestions; watchlist: string[]; sourceErrors: string[]; cleanup: CleanupResult }): string {
+/** `npm run cleanup`: redaction runs on its own schedule, independent of the weekly list and of ENABLE_SCHEDULE. Logs counts only. */
+export async function runCleanup(d: { issues: IssuesClient; now: Date; log: (line: string) => void }): Promise<CleanupResult> {
+  const r = await cleanupEngageIssues(d.issues, d.now);
+  d.log(`cleanup: ${r.redacted} issue(s) redacted, ${r.commentsDeleted} comment(s) deleted, ${r.errors.length} error(s)`);
+  return r;
+}
+
+export function formatWeeklyBody(args: { suggestions: WeeklySuggestions; watchlist: string[]; sourceErrors: string[] }): string {
   const { topics, articles } = args.suggestions;
   const lines: string[] = ["## This week's topics", ""];
   lines.push(...(topics.length ? topics.map((t) => `- ${plainLine(t)}`) : ["- (no open ideas or recent posts)"]));
@@ -141,17 +148,12 @@ export function formatWeeklyBody(args: { suggestions: WeeklySuggestions; watchli
 
   if (args.sourceErrors.length) lines.push("", "## Source errors", "", ...args.sourceErrors.map((e) => `- ${plainLine(e)}`));
 
-  const c = args.cleanup;
-  lines.push("", "## Cleanup", "", `${c.redacted} engage issue(s) older than ${RETENTION_DAYS} days redacted, ${c.commentsDeleted} bot comment(s) deleted.`);
-  lines.push(...c.errors.map((e) => `- ${plainLine(e)}`));
-
   lines.push("", "For drafts, open a new issue with the Engage form.");
   return lines.join("\n") + "\n";
 }
 
 export interface WeeklyDeps {
   askJson: AskJson;
-  issues: IssuesClient;
   notifier: Notifier;
   dataDir: string;
   now: Date;
@@ -164,20 +166,11 @@ export interface WeeklyResult {
   articles: number;
   watchlist: number;
   sourceErrors: number;
-  cleanup: CleanupResult;
 }
 
 export async function runWeekly(d: WeeklyDeps): Promise<WeeklyResult> {
   const settings = await loadSettings(d.dataDir);
   const today = localDate(d.now, settings.timezone);
-
-  // Cleanup runs before Claude so a failing model call never blocks redaction.
-  let cleanup: CleanupResult;
-  try {
-    cleanup = await cleanupEngageIssues(d.issues, d.now);
-  } catch (err) {
-    cleanup = { redacted: 0, commentsDeleted: 0, errors: [`listing engage issues: ${(err as Error).message}`] };
-  }
 
   const ideasMd = await readFile(join(d.dataDir, settings.sources.ideasFile), "utf8").catch(() => "");
   const ideas = parseOpenIdeas(ideasMd).map((i) => i.text);
@@ -188,7 +181,7 @@ export async function runWeekly(d: WeeklyDeps): Promise<WeeklyResult> {
 
   await d.notifier.notify({
     title: `[linkedin-agent] Engage: week of ${weekStart(today)}`,
-    body: formatWeeklyBody({ suggestions, watchlist, sourceErrors: rss.errors, cleanup }),
+    body: formatWeeklyBody({ suggestions, watchlist, sourceErrors: rss.errors }),
     dedupe: true,
   });
 
@@ -197,11 +190,7 @@ export async function runWeekly(d: WeeklyDeps): Promise<WeeklyResult> {
     articles: suggestions.articles.length,
     watchlist: watchlist.length,
     sourceErrors: rss.errors.length,
-    cleanup,
   };
-  d.log(
-    `weekly: ${result.topics} topic(s), ${result.articles} article(s), ${result.watchlist} watchlist line(s), ${result.sourceErrors} source error(s), ` +
-      `${cleanup.redacted} issue(s) redacted, ${cleanup.commentsDeleted} comment(s) deleted, ${cleanup.errors.length} cleanup error(s)`,
-  );
+  d.log(`weekly: ${result.topics} topic(s), ${result.articles} article(s), ${result.watchlist} watchlist line(s), ${result.sourceErrors} source error(s)`);
   return result;
 }

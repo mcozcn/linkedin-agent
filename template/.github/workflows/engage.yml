@@ -1,21 +1,22 @@
 name: linkedin-engage
 on:
   issues:
-    types: [opened, labeled]
+    # `labeled` only: an issue form emits a `labeled` event for each of its labels, so a new Engage issue runs once.
+    # To retry, remove the engage label and add it again.
+    types: [labeled]
 permissions:
   contents: read
   issues: write
-concurrency:
-  group: linkedin-engage-${{ github.event.issue.number }}
-  cancel-in-progress: false
 jobs:
   draft:
     # Only issues you opened and labelled yourself. The engine checks this again before it calls Claude.
     if: >-
+      github.event.label.name == 'engage' &&
       github.event.issue.user.login == github.repository_owner &&
-      github.event.sender.login == github.repository_owner &&
-      ((github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'engage')) ||
-      (github.event.action == 'labeled' && github.event.label.name == 'engage'))
+      github.event.sender.login == github.repository_owner
+    concurrency:
+      group: linkedin-engage-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -69,7 +69,8 @@ export function createIssuesClient(opts: { token: string; repo: string; fetchFn?
     updateBody: async (number, body) => {
       await call(`${base}/${number}`, "PATCH", { body });
     },
-    listClosedByLabel: (label) => paginate<GithubIssue>(`${base}?state=closed&labels=${encodeURIComponent(label)}`),
+    // Oldest first, so the issues due for redaction come before the page cap.
+    listClosedByLabel: (label) => paginate<GithubIssue>(`${base}?state=closed&labels=${encodeURIComponent(label)}&sort=created&direction=asc`),
     listComments: (number) => paginate<GithubComment>(`${base}/${number}/comments`),
     deleteComment: async (id) => {
       await call(`${base}/comments/${id}`, "DELETE");

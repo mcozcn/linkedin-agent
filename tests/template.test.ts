@@ -19,14 +19,33 @@ describe("data repo template", () => {
       expect(wf).not.toContain("LINKEDIN_");
       expect(wf).not.toContain("contents: write");
     }
-    expect(engage).toContain("types: [opened, labeled]");
-    expect(engage).toContain("github.event.issue.user.login == github.repository_owner");
+    expect(engage).toContain("types: [labeled]");
+    expect(engage).not.toContain("github.event.action");
     expect(engage).toContain("github.event.label.name == 'engage'");
+    expect(engage).toContain("github.event.issue.user.login == github.repository_owner");
+    expect(engage).toContain("github.event.sender.login == github.repository_owner");
     expect(engage).toContain("npm run engage");
     expect(weekly).toContain('cron: "0 6 * * 1"');
     expect(weekly).toContain("workflow_dispatch:");
-    expect(weekly).toContain("vars.ENABLE_SCHEDULE == 'true'");
-    expect(weekly).toContain("npm run weekly");
+  });
+
+  it("keys engage concurrency per issue on the job, not the workflow", async () => {
+    const engage = await read(".github/workflows/engage.yml");
+    expect(engage).not.toMatch(/^concurrency:/m);
+    expect(engage).toContain("    concurrency:\n      group: linkedin-engage-${{ github.event.issue.number }}\n      cancel-in-progress: false\n");
+  });
+
+  it("runs weekly cleanup without the ENABLE_SCHEDULE gate and keeps the gate on the suggestion list", async () => {
+    const weekly = await read(".github/workflows/engage-weekly.yml");
+    const cleanup = weekly.slice(weekly.indexOf("  cleanup:\n"), weekly.indexOf("  suggest:\n"));
+    const suggest = weekly.slice(weekly.indexOf("  suggest:\n"));
+    expect(cleanup).toContain("npm run cleanup");
+    expect(cleanup).not.toContain("ENABLE_SCHEDULE ==");
+    expect(cleanup).not.toMatch(/^\s+if:/m);
+    expect(cleanup).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(suggest).toContain("if: github.event_name != 'schedule' || vars.ENABLE_SCHEDULE == 'true'");
+    expect(suggest).toContain("npm run weekly");
+    for (const job of [cleanup, suggest]) expect(job).toContain("    permissions:\n      contents: read\n      issues: write\n");
   });
 
   it("ships an issue form whose fields match the parser", async () => {

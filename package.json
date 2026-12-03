@@ -7,6 +7,7 @@
     "post": "tsx src/main.ts",
     "engage": "tsx src/engage-main.ts",
     "weekly": "tsx src/weekly-main.ts",
+    "cleanup": "tsx src/cleanup-main.ts",
     "auth": "tsx --env-file-if-exists=.env src/auth.ts",
     "init": "tsx src/init-cli.ts",
     "test": "vitest run",

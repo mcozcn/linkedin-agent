@@ -3,7 +3,6 @@ import { createAskJson } from "./claude.js";
 import { requireEnv } from "./config.js";
 import { plainLine } from "./engage/issue.js";
 import { runWeekly } from "./engage/weekly.js";
-import { createIssuesClient } from "./github-issues.js";
 import { createGithubNotifier } from "./notify.js";
 
 const repo = requireEnv("GITHUB_REPOSITORY");
@@ -13,7 +12,6 @@ const notifier = createGithubNotifier({ token, repo });
 try {
   const r = await runWeekly({
     askJson: createAskJson(),
-    issues: createIssuesClient({ token, repo }),
     notifier,
     dataDir: requireEnv("DATA_DIR"),
     now: new Date(),
@@ -23,7 +21,6 @@ try {
     const lines = [
       "## LinkedIn engage: weekly list",
       `Topics: ${r.topics}, articles: ${r.articles}, watchlist: ${r.watchlist}, source errors: ${r.sourceErrors}`,
-      `Cleanup: ${r.cleanup.redacted} issue(s) redacted, ${r.cleanup.commentsDeleted} comment(s) deleted, ${r.cleanup.errors.length} error(s)`,
     ];
     await appendFile(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
   }

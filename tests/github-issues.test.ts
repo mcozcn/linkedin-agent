@@ -40,8 +40,8 @@ describe("createIssuesClient", () => {
     const issues = await client(f).listClosedByLabel("engage");
     expect(issues).toHaveLength(101);
     expect(f.mock.calls.map(([u]) => String(u))).toEqual([
-      `${BASE}?state=closed&labels=engage&per_page=100&page=1`,
-      `${BASE}?state=closed&labels=engage&per_page=100&page=2`,
+      `${BASE}?state=closed&labels=engage&sort=created&direction=asc&per_page=100&page=1`,
+      `${BASE}?state=closed&labels=engage&sort=created&direction=asc&per_page=100&page=2`,
     ]);
   });
 
