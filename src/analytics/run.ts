@@ -14,8 +14,11 @@ export interface IngestDeps {
   dataDir: string;
   now: Date;
   git: LocalGit;
-  /** Opens the note issue with the user's own GitHub auth; null when no token is available. */
-  notifier: Notifier | null;
+  /**
+   * Makes the notifier that opens the note issue with the user's own GitHub auth, or null when no token is available.
+   * Called only after every file parsed, so a bad export never touches GitHub auth.
+   */
+  notifier: () => Notifier | null;
   /** The user's terminal. */
   out: (line: string) => void;
 }
@@ -31,7 +34,8 @@ export interface IngestResult {
 /**
  * `npm run ingest -- <file.xlsx> ...` on the user's computer. Every file is parsed first; if any fails, nothing is
  * pulled, written, committed or opened. Otherwise the numbers are merged into analytics/metrics.json, which alone is
- * committed and pushed, and the note is printed and opened as a closed issue. The export files are never copied,
+ * committed, any commit not yet on the upstream is pushed, and the note is printed and opened as a closed issue. A
+ * failed pull or push throws a LocalGitError that tells the user what to run. The export files are never copied,
  * moved or deleted, so they never reach GitHub.
  */
 export async function runIngest(d: IngestDeps): Promise<IngestResult> {
@@ -48,6 +52,7 @@ export async function runIngest(d: IngestDeps): Promise<IngestResult> {
     }
   }
   if (failures.length) return { status: "failed", read: 0, changed: 0, failures, issue: "none" };
+  const notifier = d.notifier();
 
   d.git.pullRebase(d.dataDir);
   let metrics = await loadMetrics(d.dataDir);
@@ -59,10 +64,15 @@ export async function runIngest(d: IngestDeps): Promise<IngestResult> {
   }
   if (changed.size) {
     await saveMetrics(d.dataDir, metrics);
-    d.git.commitAndPush(d.dataDir, [METRICS_PATH], `analytics: ingest ${batches.length} export(s)`);
+    d.git.commit(d.dataDir, [METRICS_PATH], `analytics: ingest ${batches.length} export(s)`);
+  }
+  // Also pushes a commit an earlier run could not push: otherwise a re-run with the same export finds no new numbers and never pushes.
+  const pushed = d.git.pushPending(d.dataDir);
+  if (changed.size) {
     d.out(`Pushed ${METRICS_PATH}: ${changed.size} post(s) with new numbers.`);
   } else {
     d.out(`No new numbers; ${METRICS_PATH} is unchanged and nothing was committed.`);
+    if (pushed) d.out(`Pushed ${pushed} earlier commit(s) that were not on GitHub yet.`);
   }
 
   const joined = joinPosts(metrics, await loadPosts(d.dataDir));
@@ -75,11 +85,11 @@ export async function runIngest(d: IngestDeps): Promise<IngestResult> {
   d.out(`\n${note.title}\n\n${note.body}`);
 
   let issue: IngestResult["issue"] = "skipped";
-  if (!d.notifier) {
+  if (!notifier) {
     d.out("No GitHub token, so the note issue was skipped. The numbers are pushed.");
   } else {
     try {
-      await d.notifier.notify({ ...note, close: true });
+      await notifier.notify({ ...note, close: true });
       issue = "opened";
     } catch (err) {
       issue = "failed";

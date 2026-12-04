@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -23,10 +24,18 @@ export async function resolveDataDir(envValue: string | undefined, engineRoot: s
   return dir;
 }
 
-/** owner/name from a GitHub remote URL (https, ssh or scp-like), or null. */
+/** GitHub owner/name: letters, digits, dot, underscore and dash, never "." or ".." alone. */
+const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+export function isRepoName(repo: string): boolean {
+  return REPO.test(repo) && repo.split("/").every((part) => part !== "." && part !== "..");
+}
+
+/** owner/name from a GitHub remote URL (https, ssh://git@github.com[:port]/ or scp-like git@github.com:), or null. */
 export function repoFromRemote(url: string): string | null {
-  const m = /github\.com[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url.trim());
-  return m ? `${m[1]}/${m[2]}` : null;
+  const m = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com(?::\d+)?\/|git@github\.com:)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url.trim());
+  const repo = m ? `${m[1]}/${m[2]}` : "";
+  return isRepoName(repo) ? repo : null;
 }
 
 export type GithubAuth = { ok: true; token: string; repo: string } | { ok: false; reason: string };
@@ -51,13 +60,34 @@ export function githubAuth(a: { env: NodeJS.ProcessEnv; exec: Exec; dataDir: str
     }
   }
   if (!repo) return { ok: false, reason: "the data repo has no GitHub origin remote; set GITHUB_REPOSITORY=<owner>/<repo>" };
+  if (!isRepoName(repo)) return { ok: false, reason: `GITHUB_REPOSITORY must look like <owner>/<repo>, got ${JSON.stringify(repo.slice(0, 100))}` };
   return { ok: true, token, repo };
 }
 
+/** A git step failed; the message tells the user what state the data repo is in and what to run. */
+export class LocalGitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LocalGitError";
+  }
+}
+
+function gitMessage(err: unknown): string {
+  const e = err as { stderr?: unknown; message?: string };
+  const text = typeof e.stderr === "string" && e.stderr.trim() ? e.stderr : (e.message ?? String(err));
+  return text.trim().split("\n").slice(-3).join(" ").slice(0, 300);
+}
+
 export interface LocalGit {
+  /** Pulls with --rebase --autostash; throws LocalGitError with recovery steps when it fails. */
   pullRebase(cwd: string): void;
-  /** Commits exactly `paths` (other staged or unstaged changes stay as they are) and pushes. */
-  commitAndPush(cwd: string, paths: string[], message: string): void;
+  /** Commits exactly `paths`; other staged or unstaged changes stay as they are. */
+  commit(cwd: string, paths: string[], message: string): void;
+  /**
+   * Pushes when the branch is ahead of its upstream, including commits an earlier failed push left behind.
+   * Returns the number of commits pushed; throws LocalGitError when the push fails.
+   */
+  pushPending(cwd: string): number;
 }
 
 /**
@@ -66,15 +96,46 @@ export interface LocalGit {
  */
 export function createLocalGit(exec: Exec = execFile): LocalGit {
   const git = (cwd: string, ...args: string[]) => exec("git", ["-C", cwd, ...args]);
-  return {
-    pullRebase(cwd) {
+  const pullRebase = (cwd: string) => {
+    try {
       git(cwd, "pull", "--rebase", "--autostash");
-    },
-    commitAndPush(cwd, paths, message) {
+    } catch (err) {
+      const rebasing = existsSync(join(cwd, ".git", "rebase-merge")) || existsSync(join(cwd, ".git", "rebase-apply"));
+      if (rebasing) {
+        throw new LocalGitError(
+          [
+            `git pull --rebase stopped on a conflict in ${cwd} (${gitMessage(err)}). Nothing was pushed.`,
+            "To get back to where you were:",
+            `  git -C ${cwd} rebase --abort`,
+            `  git -C ${cwd} stash list    (uncommitted work that --autostash put aside shows up here; restore it with git -C ${cwd} stash pop)`,
+            "Then bring the data repo up to date by hand and run the ingest again.",
+          ].join("\n"),
+        );
+      }
+      throw new LocalGitError(`git pull --rebase failed in ${cwd} (${gitMessage(err)}). Nothing was pushed. Check it with: git -C ${cwd} status`);
+    }
+  };
+  return {
+    pullRebase,
+    commit(cwd, paths, message) {
       git(cwd, "add", "--", ...paths);
       git(cwd, "commit", "-m", message, "--", ...paths);
-      git(cwd, "pull", "--rebase", "--autostash");
-      git(cwd, "push");
+    },
+    pushPending(cwd) {
+      let ahead: number;
+      try {
+        ahead = Number(git(cwd, "rev-list", "--count", "@{u}..HEAD"));
+      } catch (err) {
+        throw new LocalGitError(`Could not compare ${cwd} with its upstream branch (${gitMessage(err)}). Check it with: git -C ${cwd} status`);
+      }
+      if (!ahead) return 0;
+      pullRebase(cwd);
+      try {
+        git(cwd, "push");
+      } catch (err) {
+        throw new LocalGitError(`The push failed (${gitMessage(err)}). analytics/metrics.json is committed locally; run: git -C ${cwd} push`);
+      }
+      return ahead;
     },
   };
 }

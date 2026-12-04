@@ -16,14 +16,17 @@ if (!files.length) {
 const cwd = process.env.INIT_CWD ?? process.cwd();
 try {
   const dataDir = await resolveDataDir(process.env.DATA_DIR, fileURLToPath(new URL("..", import.meta.url)), cwd);
-  const auth = githubAuth({ env: process.env, exec: execFile, dataDir });
-  if (!auth.ok) console.log(`The note issue will be skipped: ${auth.reason}.`);
   const r = await runIngest({
     source: createExportSource(files.map((f) => resolve(cwd, f))),
     dataDir,
     now: new Date(),
     git: createLocalGit(),
-    notifier: auth.ok ? createGithubNotifier({ token: auth.token, repo: auth.repo }) : null,
+    // Resolved only after every file parsed, so a bad export never runs `gh auth token`.
+    notifier: () => {
+      const auth = githubAuth({ env: process.env, exec: execFile, dataDir });
+      if (!auth.ok) console.log(`The note issue will be skipped: ${auth.reason}.`);
+      return auth.ok ? createGithubNotifier({ token: auth.token, repo: auth.repo }) : null;
+    },
     out: (line) => console.log(line),
   });
   if (r.status === "failed") {

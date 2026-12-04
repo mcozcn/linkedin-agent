@@ -1,8 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseExport } from "../src/analytics/export.js";
+import { createLocalGit, LocalGitError } from "../src/analytics/local.js";
 import { isFirstWeekOfMonth, runIngest, runReport, type IngestDeps } from "../src/analytics/run.js";
 import type { MetricsSource } from "../src/analytics/source.js";
 import { METRICS_PATH } from "../src/analytics/store.js";
@@ -52,9 +55,10 @@ async function deps(dataDir: string, files: Record<string, Uint8Array>, over: Pa
     now: NOW,
     git: {
       pullRebase: vi.fn((_cwd: string) => void calls.push("pull")),
-      commitAndPush: vi.fn((_cwd: string, _paths: string[], _message: string) => void calls.push("commit")),
+      commit: vi.fn((_cwd: string, _paths: string[], _message: string) => void calls.push("commit")),
+      pushPending: vi.fn((_cwd: string) => (calls.push("push"), 0)),
     },
-    notifier: { notify: vi.fn(async (n: Notification) => void notes.push(n)) },
+    notifier: vi.fn(() => ({ notify: vi.fn(async (n: Notification) => void notes.push(n)) })),
     out: (line: string) => void out.push(line),
     ...over,
   } satisfies IngestDeps;
@@ -74,8 +78,8 @@ describe("runIngest", () => {
       ["7000000000000000001", "2026-12-04"],
       ["7000000000000000002", "2026-12-04"],
     ]);
-    expect(calls).toEqual(["pull", "commit"]);
-    expect(d.git.commitAndPush).toHaveBeenCalledWith(dir, [METRICS_PATH], "analytics: ingest 1 export(s)");
+    expect(calls).toEqual(["pull", "commit", "push"]);
+    expect(d.git.commit).toHaveBeenCalledWith(dir, [METRICS_PATH], "analytics: ingest 1 export(s)");
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ title: "[linkedin-agent] Analytics: export read (2026-12-04)", close: true });
     expect(notes[0].body).toContain("| Why mocks lie | 2026-11-02 | 1240 | 3.0% |");
@@ -91,7 +95,7 @@ describe("runIngest", () => {
     const { d, notes, calls } = await deps(dir, { [FILE]: trExport() });
     expect((await runIngest(d)).changed).toBe(0);
     expect(await readFile(join(dir, METRICS_PATH), "utf8")).toBe(before);
-    expect(calls).toEqual(["pull"]);
+    expect(calls).toEqual(["pull", "push"]);
     expect(notes[0].body).toContain("No new numbers: this export was already read.");
   });
 
@@ -104,11 +108,12 @@ describe("runIngest", () => {
     await expect(readFile(join(dir, METRICS_PATH), "utf8")).rejects.toThrow();
     expect(calls).toEqual([]);
     expect(notes).toEqual([]);
+    expect(d.notifier).not.toHaveBeenCalled();
   });
 
   it("prints the note and skips the issue when there is no GitHub token", async () => {
     const dir = await makeDataDir();
-    const { d, out } = await deps(dir, { [FILE]: trExport() }, { notifier: null });
+    const { d, out } = await deps(dir, { [FILE]: trExport() }, { notifier: () => null });
     expect(await runIngest(d)).toMatchObject({ status: "done", issue: "skipped" });
     expect(out.join("\n")).toContain("[linkedin-agent] Analytics: export read (2026-12-04)");
     expect(out.at(-1)).toBe("No GitHub token, so the note issue was skipped. The numbers are pushed.");
@@ -117,9 +122,104 @@ describe("runIngest", () => {
   it("does not fail the ingest when the issue cannot be opened", async () => {
     const dir = await makeDataDir();
     const notifier = { notify: vi.fn(async () => { throw new Error("401"); }) };
-    const { d, out } = await deps(dir, { [FILE]: trExport() }, { notifier });
+    const { d, out } = await deps(dir, { [FILE]: trExport() }, { notifier: () => notifier });
     expect(await runIngest(d)).toMatchObject({ status: "done", issue: "failed" });
     expect(out.at(-1)).toBe("The note issue could not be opened (401). The numbers are pushed.");
+  });
+});
+
+describe("runIngest with real git repos", () => {
+  const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const identity = (dir: string) => {
+    // Test-only identity: CI runners have none, and the code under test must not set one.
+    run(dir, "config", "user.name", "t");
+    run(dir, "config", "user.email", "t@example.com");
+  };
+
+  /** A data repo checked out from a bare remote whose pushes can be refused with a pre-receive hook. */
+  async function gitDataRepo() {
+    const remote = await mkdtemp(join(tmpdir(), "la-run-remote-"));
+    run(remote, "init", "--bare", "-b", "main");
+    const dir = await makeDataDir();
+    run(dir, "init", "-b", "main");
+    identity(dir);
+    run(dir, "remote", "add", "origin", remote);
+    run(dir, "add", ".");
+    run(dir, "commit", "-m", "init");
+    run(dir, "push", "-u", "origin", "main");
+    const hook = join(remote, "hooks", "pre-receive");
+    return {
+      dir,
+      remote,
+      refusePushes: async () => {
+        await writeFile(hook, "#!/bin/sh\necho refused >&2\nexit 1\n");
+        await chmod(hook, 0o755);
+      },
+      allowPushes: () => rm(hook),
+    };
+  }
+
+  const realDeps = (dir: string, out: string[]): IngestDeps => ({
+    source: fakeSource({ [FILE]: trExport() }),
+    dataDir: dir,
+    now: NOW,
+    git: createLocalGit(),
+    notifier: () => null,
+    out: (line) => void out.push(line),
+  });
+
+  it("keeps a commit whose push failed and pushes it on the next run with the same export", async () => {
+    const repo = await gitDataRepo();
+    await repo.refusePushes();
+    const first = runIngest(realDeps(repo.dir, []));
+    await expect(first).rejects.toThrow(LocalGitError);
+    await expect(first).rejects.toThrow(`analytics/metrics.json is committed locally; run: git -C ${repo.dir} push`);
+    expect(run(repo.remote, "log", "-1", "--format=%s", "main")).toBe("init");
+    expect(run(repo.dir, "log", "-1", "--format=%s")).toBe("analytics: ingest 1 export(s)");
+
+    await repo.allowPushes();
+    const out: string[] = [];
+    expect(await runIngest(realDeps(repo.dir, out))).toMatchObject({ status: "done", changed: 0 });
+    expect(out.slice(0, 2)).toEqual([
+      "No new numbers; analytics/metrics.json is unchanged and nothing was committed.",
+      "Pushed 1 earlier commit(s) that were not on GitHub yet.",
+    ]);
+    expect(run(repo.remote, "log", "-1", "--format=%s", "main")).toBe("analytics: ingest 1 export(s)");
+    expect(run(repo.dir, "rev-list", "--count", "@{u}..HEAD")).toBe("0");
+  });
+
+  it("stops with recovery steps when the pull hits a conflict on metrics.json", async () => {
+    const repo = await gitDataRepo();
+    await repo.refusePushes();
+    await expect(runIngest(realDeps(repo.dir, []))).rejects.toThrow(LocalGitError);
+    await repo.allowPushes();
+
+    // Meanwhile another checkout pushed a different metrics.json.
+    const other = await mkdtemp(join(tmpdir(), "la-run-other-"));
+    run(other, "clone", repo.remote, ".");
+    identity(other);
+    await mkdir(join(other, "analytics"), { recursive: true });
+    await writeFile(join(other, METRICS_PATH), '{"posts":"conflict"}\n');
+    run(other, "add", METRICS_PATH);
+    run(other, "commit", "-m", "elsewhere");
+    run(other, "push");
+
+    let message = "";
+    try {
+      await runIngest(realDeps(repo.dir, []));
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(LocalGitError);
+      message = (err as Error).message;
+    }
+    expect(message).toContain("git pull --rebase stopped on a conflict");
+    expect(message).toContain(`git -C ${repo.dir} rebase --abort`);
+    expect(message).toContain(`git -C ${repo.dir} stash list`);
+    expect(existsSync(join(repo.dir, ".git", "rebase-merge")) || existsSync(join(repo.dir, ".git", "rebase-apply"))).toBe(true);
+    // The steps it prints work.
+    run(repo.dir, "rebase", "--abort");
+    expect(run(repo.dir, "log", "-1", "--format=%s")).toBe("analytics: ingest 1 export(s)");
+    expect(run(repo.remote, "log", "-1", "--format=%s", "main")).toBe("elsewhere");
   });
 });
 

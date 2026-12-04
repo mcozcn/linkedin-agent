@@ -37,7 +37,21 @@ describe("repoFromRemote", () => {
     expect(repoFromRemote("https://github.com/jane/linkedin-data")).toBe("jane/linkedin-data");
     expect(repoFromRemote("git@github.com:jane/linkedin-data.git\n")).toBe("jane/linkedin-data");
     expect(repoFromRemote("ssh://git@github.com/jane/linkedin-data.git")).toBe("jane/linkedin-data");
+    expect(repoFromRemote("ssh://git@github.com:22/jane/linkedin-data.git")).toBe("jane/linkedin-data");
+    expect(repoFromRemote("https://x-access-token@github.com/jane/linkedin-data")).toBe("jane/linkedin-data");
     expect(repoFromRemote("https://gitlab.example.test/jane/data.git")).toBeNull();
+  });
+
+  it("only trusts github.com as the host", () => {
+    for (const url of [
+      "https://evil.test/github.com/jane/data.git",
+      "https://notgithub.com/jane/data.git",
+      "git@evil.test:github.com/jane/data.git",
+      "https://github.com.evil.test/jane/data.git",
+      "https://github.com/../data.git",
+    ]) {
+      expect(repoFromRemote(url), url).toBeNull();
+    }
   });
 });
 
@@ -65,21 +79,48 @@ describe("githubAuth", () => {
     const noRemote = vi.fn<Exec>((file) => (file === "gh" ? "gho_fake" : "https://gitlab.example.test/x/y.git"));
     expect(githubAuth({ env: {}, exec: noRemote, dataDir: "/d" })).toEqual({ ok: false, reason: expect.stringContaining("GITHUB_REPOSITORY") });
   });
+
+  it("refuses a GITHUB_REPOSITORY that is not owner/name", () => {
+    const exec = vi.fn<Exec>(() => "");
+    for (const repo of ["jane", "jane/data/x", "jane/data?x=1", "../data", "jane/ data", "https://github.com/jane/data"]) {
+      expect(githubAuth({ env: { GITHUB_TOKEN: "T", GITHUB_REPOSITORY: repo }, exec, dataDir: "/d" }), repo).toEqual({
+        ok: false,
+        reason: expect.stringContaining("GITHUB_REPOSITORY must look like <owner>/<repo>"),
+      });
+    }
+  });
 });
 
 describe("createLocalGit", () => {
   it("runs git without a shell and never touches the user's identity", () => {
-    const exec = vi.fn<Exec>(() => "");
+    const exec = vi.fn<Exec>((_file, args) => (args.includes("rev-list") ? "1" : ""));
     const git = createLocalGit(exec);
     git.pullRebase("/d");
-    git.commitAndPush("/d", ["analytics/metrics.json"], "analytics: ingest 1 export(s)");
+    git.commit("/d", ["analytics/metrics.json"], "analytics: ingest 1 export(s)");
+    expect(git.pushPending("/d")).toBe(1);
     expect(exec.mock.calls.map(([file, args]) => [file, ...args].join(" "))).toEqual([
       "git -C /d pull --rebase --autostash",
       "git -C /d add -- analytics/metrics.json",
       "git -C /d commit -m analytics: ingest 1 export(s) -- analytics/metrics.json",
+      "git -C /d rev-list --count @{u}..HEAD",
       "git -C /d pull --rebase --autostash",
       "git -C /d push",
     ]);
+  });
+
+  it("does not pull or push when nothing is ahead of the upstream", () => {
+    const exec = vi.fn<Exec>(() => "0");
+    expect(createLocalGit(exec).pushPending("/d")).toBe(0);
+    expect(exec.mock.calls.map(([, args]) => args.join(" "))).toEqual(["-C /d rev-list --count @{u}..HEAD"]);
+  });
+
+  it("says what to run when a pull fails without a rebase in progress", () => {
+    const exec = vi.fn<Exec>(() => {
+      throw Object.assign(new Error("Command failed"), { stderr: "fatal: unable to access remote\n" });
+    });
+    expect(() => createLocalGit(exec).pullRebase("/nowhere")).toThrow(
+      "git pull --rebase failed in /nowhere (fatal: unable to access remote). Nothing was pushed. Check it with: git -C /nowhere status",
+    );
   });
 
   it("commits only the given path even with other staged and unstaged changes, and pushes", async () => {
@@ -105,7 +146,8 @@ describe("createLocalGit", () => {
 
     const git = createLocalGit();
     git.pullRebase(work);
-    git.commitAndPush(work, ["analytics/metrics.json"], "analytics: ingest 1 export(s)");
+    git.commit(work, ["analytics/metrics.json"], "analytics: ingest 1 export(s)");
+    expect(git.pushPending(work)).toBe(1);
 
     expect(run(remote, "log", "-1", "--format=%s", "main")).toBe("analytics: ingest 1 export(s)");
     expect(run(remote, "show", "--name-only", "--format=", "main")).toBe("analytics/metrics.json");
