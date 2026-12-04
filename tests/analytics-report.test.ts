@@ -76,7 +76,7 @@ describe("validateLearnings", () => {
 
   it("drops lines with an invented number, no number, a link or a secret, and keeps at most 5", () => {
     expect(validateLearnings(["Testing posts reached 12%.", "Testing works well.", "See example.com/x for 6 posts.", "Key sk-ant-abcdefghijklmnop in 6 posts.", ""], numbers)).toEqual([]);
-    expect(validateLearnings(Array(7).fill("6 posts."), numbers)).toHaveLength(5);
+    expect(validateLearnings(Array.from({ length: 7 }, (_, i) => `Idea ${"abcdefg"[i]}: 6 posts.`), numbers)).toHaveLength(5);
   });
 
   it("checks the sign: +67% is not -67%, and an unsigned number matches only a positive value", () => {
@@ -87,8 +87,19 @@ describe("validateLearnings", () => {
     expect(validateLearnings(["Career posts ran 67% above the average."], facts)).toEqual([]);
   });
 
+  it("ignores the fixed window phrases and reads a sign before % or Turkish thousands", () => {
+    const facts = ["+40%", "-67%", "1240", "1.24", "6"];
+    expect(validateLearnings(["+40% against the 8-week average", "Last 8 weeks: -67%.", "7 gün içinde 6 gönderi", "-%67 düştü", "+%40 arttı", "Impressions reached 1.240"], facts)).toHaveLength(5);
+    expect(validateLearnings(["Engagement fell 67%", "Etkileşim %67 düştü", "+67% against the 8-week average", "+41% against the 8-week average", "Reached 1.24 in 7 days", "Reached 1.241"], facts)).toEqual(["Reached 1.24 in 7 days"]);
+    expect(validateLearnings(["Impressions reached 1.240"], ["1.24"])).toEqual([]);
+  });
+
+  it("removes a leading bullet marker and drops duplicate bullets", () => {
+    expect(validateLearnings(["- 6 posts.", "* 6 posts.", "• 6 posts.", "6 posts.", "- -67% against the average."], ["6", "-67%"])).toEqual(["6 posts.", "-67% against the average."]);
+  });
+
   it("does not take the rule constants as facts", () => {
-    expect(validateLearnings(["Over 8 weeks, 6 posts."], numbers)).toEqual([]);
+    expect(validateLearnings(["Over 12 weeks, 6 posts."], numbers)).toEqual([]);
   });
 });
 
