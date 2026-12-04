@@ -218,4 +218,44 @@ describe("runPipeline", () => {
     const d = await deps({ notifier: { notify: vi.fn(async () => { throw new Error("403"); }) } });
     expect((await runPipeline(d)).status).toBe("published");
   });
+
+  it("gives the selector a performance hint from analytics/metrics.json", async () => {
+    const tagged = (date: string, id: string, tag: string) => ({ ...published(date), urn: `urn:li:share:${id}`, topicTags: [tag] });
+    const posts = [
+      tagged("2026-11-02", "7000000000000000001", "testing"),
+      tagged("2026-11-03", "7000000000000000002", "testing"),
+      tagged("2026-11-04", "7000000000000000003", "testing"),
+      tagged("2026-11-09", "7000000000000000004", "career"),
+      tagged("2026-11-10", "7000000000000000005", "career"),
+      tagged("2026-11-11", "7000000000000000006", "career"),
+    ];
+    const metric = (p: (typeof posts)[number], reactions: number) => ({
+      postId: p.urn.split(":").pop(),
+      url: "https://www.linkedin.com/posts/x",
+      publishedOn: p.date,
+      measurements: [{ measuredOn: "2026-12-01", impressions: 1000, reactions, comments: 0, reposts: 0 }],
+    });
+    const d = await deps({}, { posts });
+    await mkdir(join(d.dataDir, "analytics"));
+    await writeFile(
+      join(d.dataDir, "analytics", "metrics.json"),
+      JSON.stringify({ version: 1, posts: posts.map((p, i) => metric(p, i < 3 ? 100 : 20)) }),
+    );
+    await runPipeline(d);
+    const selectCall = (d.askJson as any).mock.calls.find((c: any) => "candidateId" in c[0].schema.shape)[0];
+    expect(selectCall.user).toContain('- Topic tag "testing": +67% engagement rate against the 8-week average (3 posts).');
+    expect(selectCall.user).toContain('- Topic tag "career": -67% engagement rate against the 8-week average (3 posts).');
+    expect(selectCall.user).toContain("KNOWN TAGS: career, testing");
+  });
+
+  it("still posts without a hint when analytics/metrics.json is unreadable", async () => {
+    const warn = silenceWarnings();
+    const d = await deps();
+    await mkdir(join(d.dataDir, "analytics"));
+    await writeFile(join(d.dataDir, "analytics", "metrics.json"), "{ not json");
+    expect((await runPipeline(d)).status).toBe("published");
+    const selectCall = (d.askJson as any).mock.calls.find((c: any) => "candidateId" in c[0].schema.shape)[0];
+    expect(selectCall.user).not.toContain("PERFORMANCE HINT");
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^::warning::Analytics hint skipped/));
+  });
 });

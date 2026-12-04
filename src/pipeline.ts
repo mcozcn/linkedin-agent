@@ -1,5 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { groupStats, performanceHint, postStats } from "./analytics/stats.js";
+import { joinPosts, loadMetrics } from "./analytics/store.js";
 import type { AskJson } from "./claude.js";
 import { collectCandidates } from "./collect.js";
 import { localDate } from "./config.js";
@@ -65,6 +67,17 @@ async function tickIdea(dataDir: string, ideasFile: string, ideaText: string): P
   }
 }
 
+/** The analytics hint for topic selection. Analytics must never stop a post, so any error only warns and drops the hint. */
+async function loadPerformanceHint(dataDir: string, posts: PostRecord[], today: string): Promise<string[]> {
+  try {
+    const metrics = await loadMetrics(dataDir);
+    return performanceHint(groupStats(postStats(joinPosts(metrics, posts)), today));
+  } catch (err) {
+    console.warn(`::warning::Analytics hint skipped: ${(err as Error).message}`);
+    return [];
+  }
+}
+
 export async function runPipeline(d: PipelineDeps): Promise<PipelineResult> {
   const settings = await loadSettings(d.dataDir);
   const date = localDate(d.now, settings.timezone);
@@ -123,6 +136,7 @@ export async function runPipeline(d: PipelineDeps): Promise<PipelineResult> {
     recentTopics: recentTopics(posts, date, settings.guard.dedupeDays),
     language,
     knownTags: knownTopicTags(posts),
+    performanceHint: await loadPerformanceHint(d.dataDir, posts, date),
   });
   const outcome = await writeReviewedPost({ askJson: d.askJson, candidate: selection.candidate, selection, styleGuide, language, guard: settings.guard });
   if (!outcome.ok) {

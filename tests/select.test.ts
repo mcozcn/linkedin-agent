@@ -50,4 +50,16 @@ describe("selectTopic", () => {
     expect((await selectTopic({ askJson: ask as any, candidates, recentTopics: [], language: "en" })).topicTags).toEqual(["ai agents", "testing"]);
     expect(normalizeTopicTags(["", "***", "x".repeat(40)])).toEqual(["x".repeat(30)]);
   });
+
+  it("adds the performance hint only when there is one, as a hint and not a rule", async () => {
+    const ask = vi.fn(async (_a: any) => ({ candidateId: "idea:3", angle: "a", topicSummary: "s", topicTags: ["testing"] }));
+    const hint = ['Topic tag "testing": +40% engagement rate against the 8-week average (4 posts).'];
+    await selectTopic({ askJson: ask as any, candidates, recentTopics: [], language: "en", performanceHint: hint });
+    expect(ask.mock.calls[0][0].user).toContain(`PERFORMANCE HINT (a hint, not a rule; keep variety):\n- ${hint[0]}\n\nCANDIDATES:`);
+    expect(ask.mock.calls[0][0].system).toContain("It is a hint, not a rule: keep the topics varied");
+    await selectTopic({ askJson: ask as any, candidates, recentTopics: [], language: "en", performanceHint: [] });
+    await selectTopic({ askJson: ask as any, candidates, recentTopics: [], language: "en" });
+    expect(ask.mock.calls[1][0].user).not.toContain("PERFORMANCE HINT");
+    expect(ask.mock.calls[2][0].user).not.toContain("PERFORMANCE HINT");
+  });
 });
