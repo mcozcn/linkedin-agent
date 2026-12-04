@@ -1,5 +1,5 @@
 name: Engage
-description: Paste a LinkedIn comment, post or message and get 2 or 3 drafts to send yourself.
+description: Paste a LinkedIn comment, post, message or discussion and get drafts to send yourself.
 title: "[engage] "
 labels: [engage]
 body:
@@ -12,11 +12,12 @@ body:
     id: type
     attributes:
       label: Type
-      description: "reply: a comment on your own post. comment: someone else's post. dm: a message sent to you."
+      description: "reply: a comment on your own post. comment: someone else's post. dm: a message sent to you. debate: a discussion you want to join; paste the post and its comments."
       options:
         - reply
         - comment
         - dm
+        - debate
     validations:
       required: true
   - type: textarea

@@ -39,6 +39,16 @@ describe("buildEngagePrompt", () => {
   });
 });
 
+describe("buildEngagePrompt for debate", () => {
+  it("gives debate drafts three tones, fair concessions, no put-downs and [kontrol et] markers", () => {
+    const { system, user } = buildEngagePrompt({ type: "debate", text: "POST + COMMENTS", context: "Answer Ali's claim" }, "G");
+    expect(user).toContain("TYPE: debate");
+    expect(user).toContain(`CHARACTER LIMIT: ${ENGAGE_LIMITS.debate} per draft`);
+    expect(user).toContain("<source_material>\nPOST + COMMENTS\n</source_material>");
+    for (const s of ["whole thread", "Exactly 3 drafts", "A)", "B)", "C)", "concede", "No sarcasm", "[kontrol et:"]) expect(system).toContain(s);
+  });
+});
+
 describe("draftEngagement", () => {
   it("keeps drafts that pass, trims them and counts the dropped ones", async () => {
     const ask = fakeAsk([
@@ -68,8 +78,16 @@ describe("draftEngagement", () => {
     });
   });
 
+  it("allows 1250 characters for a debate draft", async () => {
+    expect(ENGAGE_LIMITS.debate).toBe(1250);
+    const ok = await draftEngagement({ ...base, askJson: fakeAsk([{ text: "x".repeat(1250), note: "" }]) as any, input: { type: "debate", text: "t" } });
+    expect(ok.ok).toBe(true);
+    const tooLong = await draftEngagement({ ...base, askJson: fakeAsk([{ text: "x".repeat(1251), note: "" }]) as any, input: { type: "debate", text: "t" } });
+    expect(tooLong.ok).toBe(false);
+  });
+
   it("allows 2000 characters for a dm but only 1250 for a comment", async () => {
-    expect(ENGAGE_LIMITS).toEqual({ reply: 1250, comment: 1250, dm: 2000 });
+    expect(ENGAGE_LIMITS).toEqual({ reply: 1250, comment: 1250, dm: 2000, debate: 1250 });
     const long = [{ text: "y".repeat(1500), note: "n" }];
     expect(await draftEngagement({ askJson: fakeAsk(long) as any, input: { type: "dm", text: "Hi" }, ...base })).toMatchObject({ ok: true });
     expect(await draftEngagement({ askJson: fakeAsk(long) as any, input: { type: "comment", text: "Hi" }, ...base })).toEqual({

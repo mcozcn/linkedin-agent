@@ -1,6 +1,6 @@
 ---
 name: linkedin-engage
-description: Draft LinkedIn replies to comments on the user's posts, comments on other people's posts, and replies to direct messages, in the user's voice. Use when the user pastes a LinkedIn comment, post or message and wants something to write back.
+description: Draft LinkedIn replies to comments on the user's posts, comments on other people's posts, replies to direct messages, and calm, well-argued answers in a discussion thread, in the user's voice. Use when the user pastes a LinkedIn comment, post, message or discussion and wants something to write back.
 ---
 
 # LinkedIn engage
@@ -31,20 +31,21 @@ Read `voice/style-guide.md` and `guard.forbiddenTerms` in `agent.config.json`. I
 - `reply`: answer the comment's actual point. No empty praise and no thank-you formula ("Great point!", "Thanks for sharing").
 - `comment`: add something: a first-hand experience, a number or a pointed question. Never promote the user's own posts, products or projects.
 - `dm`: never make a commitment for the user. Leave every decision (price, date, meeting, accepting work, availability) as a placeholder such as `[karar: which day works]`, for the user to fill in.
+- `debate`: the user pastes a post and the discussion under it, and says whom to answer and what to correct. Read the whole thread first. Concede in one short clause what the other person gets right, then correct the wrong part with a concrete argument. Write exactly 3 drafts: A) a question that leads them to see the gap themselves, B) a clear correction with the reasoning, C) a short, calm "actually" in at most two sentences. No sarcasm, no personal remarks, no condescension ("obviously", "everyone knows", "açıkçası", "herkes bilir"), no appeals to the user's titles or years of experience. You may use general technical knowledge, but wrap every concrete claim that is not in the thread or the user's note (a version, number, date, benchmark, quote) as `[kontrol et: the claim]` and tell the user to verify those before sending.
 - Never invent the user's experiences, numbers or facts. If a draft needs one, ask the user.
 
 ## Hard rules
 
 Check every draft before you show it. Rewrite or drop any draft that breaks one:
 
-- Length: `reply` and `comment` at most 1250 characters, `dm` at most 2000 characters. Count the characters.
+- Length: `reply` and `comment` at most 1250 characters, `dm` at most 2000 characters, `debate` at most 1250 characters. Count the characters.
 - No links, URLs or web addresses.
 - None of the terms in `guard.forbiddenTerms`, in any letter case.
 - Nothing that looks like a key, token or password.
 
 ## Steps
 
-1. Write 2 or 3 drafts that take clearly different approaches. Under each, add one short note on its approach and its character count. Put each draft in its own `text` code block so it is easy to copy.
+1. Write 2 or 3 drafts that take clearly different approaches (exactly 3 for `debate`: A, B, C). Under each, add one short note on its approach and its character count. Put each draft in its own `text` code block so it is easy to copy.
 2. Ask which one is closest and what to change. Revise until the user is happy, and keep the hard rules in every round.
 3. Remind the user to send it themselves on LinkedIn. Do not save anything.
 

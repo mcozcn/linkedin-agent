@@ -47,6 +47,13 @@ describe("parseEngageForm", () => {
   });
 });
 
+describe("parseEngageForm debate", () => {
+  it("accepts debate as a type", () => {
+    const r = parseEngageForm("### Type\n\ndebate\n\n### Text\n\nthread\n\n### Context\n\nmy point");
+    expect(r).toEqual({ ok: true, input: { type: "debate", text: "thread", context: "my point" } });
+  });
+});
+
 describe("parseIssueEvent", () => {
   it("reads the issue number and sender", () => {
     expect(parseIssueEvent({ action: "labeled", issue: { number: 12, user: { login: "me" } }, sender: { login: "me" } })).toEqual({ issueNumber: 12, sender: "me" });
@@ -98,6 +105,14 @@ describe("formatDraftsComment", () => {
     expect(c).toContain("[silindi]");
   });
 
+  it("warns to verify [kontrol et] claims only when a draft has one", () => {
+    const flagged = formatDraftsComment({ type: "debate", limit: 1250, dropped: 0, drafts: [{ text: "Actually [kontrol et: v5 added this] it changed.", note: "" }] });
+    expect(flagged).toContain("[kontrol et]");
+    expect(flagged).toMatch(/verify/i);
+    const clean = formatDraftsComment({ type: "debate", limit: 1250, dropped: 0, drafts: [{ text: "Plain answer.", note: "" }] });
+    expect(clean).not.toMatch(/verify/i);
+  });
+
   it("omits the note cleanly when it is empty", () => {
     const c = formatDraftsComment({ type: "reply", limit: 1250, dropped: 0, drafts: [{ text: "Hi", note: "" }] });
     expect(c).toContain("**Draft 1** (2/1250 characters)\n\n```text\nHi\n```");
@@ -113,7 +128,7 @@ describe("formatDraftsComment", () => {
 describe("other comments", () => {
   it("names missing fields, lists rejection reasons and reports errors, each with the retry hint", () => {
     const missing = formatMissingComment(["type", "text"]);
-    expect(missing).toContain("**Type (reply, comment or dm)**");
+    expect(missing).toContain("**Type (reply, comment, dm or debate)**");
     expect(missing).toContain("**Text (what you want to answer)**");
 
     const rejected = formatRejectedComment(['Draft 1: Contains forbidden term "Acme".']);

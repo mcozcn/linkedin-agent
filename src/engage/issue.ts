@@ -1,11 +1,13 @@
 import { z } from "zod";
 
-export type EngageType = "reply" | "comment" | "dm";
-export const ENGAGE_TYPES: readonly EngageType[] = ["reply", "comment", "dm"];
+export type EngageType = "reply" | "comment" | "dm" | "debate";
+export const ENGAGE_TYPES: readonly EngageType[] = ["reply", "comment", "dm", "debate"];
 export const ENGAGE_LABEL = "engage";
 /** What the weekly cleanup writes over the body of an old engage issue. */
 export const REDACTED = "[silindi]";
 export const RETENTION_DAYS = 30;
+/** Debate drafts wrap claims the author must verify as "[kontrol et: ...]". */
+export const CHECK_MARKER = "[kontrol et";
 
 export interface EngageInput {
   type: EngageType;
@@ -103,6 +105,9 @@ export function formatDraftsComment(args: { type: EngageType; limit: number; dro
     const note = d.note.trim() ? `: ${plainLine(d.note)}` : "";
     parts.push(`**Draft ${i + 1}** (${d.text.length}/${args.limit} characters)${note}`, textBlock(d.text));
   });
+  if (args.drafts.some((d) => d.text.includes(CHECK_MARKER))) {
+    parts.push(`Claims marked [kontrol et] did not come from the thread or your note. Verify each one, or delete it, before you send.`);
+  }
   if (args.dropped) {
     parts.push(`${args.dropped} more draft${args.dropped === 1 ? "" : "s"} broke a hard rule and ${args.dropped === 1 ? "was" : "were"} dropped.`);
   }
@@ -111,7 +116,7 @@ export function formatDraftsComment(args: { type: EngageType; limit: number; dro
 }
 
 const FIELD_NAMES: Record<MissingField, string> = {
-  type: "Type (reply, comment or dm)",
+  type: "Type (reply, comment, dm or debate)",
   text: "Text (what you want to answer)",
 };
 

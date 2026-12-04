@@ -14,7 +14,7 @@ collect -> select -> write -> review (model + hard rules) -> publish -> record -
 
 The design uses two repositories. This public repo is the engine: the code, the prompts and the skills. A private data repo, created from this engine's template, holds everything that is yours: your config, style guide, idea inbox, post log and notifications. The data repo's workflow checks out a pinned version of the engine and runs it against your data.
 
-Engagement uses the same data repo. Open an issue with the Engage form and paste a comment, post or message; a workflow writes 2 or 3 drafts as a comment and closes the issue. Every Monday an issue suggests topics, articles worth a comment and reminders from your watchlist.
+Engagement uses the same data repo. Open an issue with the Engage form and paste a comment, post, message or a whole discussion; a workflow writes 2 or 3 drafts (3 tones for a discussion you want to join) as a comment and closes the issue. Every Monday an issue suggests topics, articles worth a comment and reminders from your watchlist.
 
 ## Safety
 
@@ -42,7 +42,7 @@ See [SETUP.md](SETUP.md).
 - `/linkedin-voice`: interviews you and writes the style guide the agent posts with, or updates it when a post missed.
 - `/linkedin-harvest`: reads your recent Claude Code sessions and proposes post ideas for your inbox, which you approve one by one.
 - `/linkedin-profile`: audits your LinkedIn profile from its PDF export and writes English and Turkish text for the headline, About, experience, skills and projects, with a source for every claim. You paste the result into LinkedIn; the API can't edit profiles.
-- `/linkedin-engage`: drafts replies, comments and message replies from text you paste, in your voice, on your computer. Nothing is saved.
+- `/linkedin-engage`: drafts replies, comments, message replies and calm, well-argued answers in a discussion, from text you paste, in your voice, on your computer. Claims it adds from outside the thread are marked `[kontrol et: ...]` for you to verify. Nothing is saved.
 
 ## Disclaimer
 

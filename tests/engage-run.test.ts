@@ -78,7 +78,7 @@ describe("runEngage", () => {
   it("names the missing field, keeps the issue open and skips Claude", async () => {
     const { d, issues, askJson } = await deps(issue({ body: body("_No response_") }));
     expect(await runEngage(d)).toEqual({ status: "missing_fields", drafts: 0, dropped: 0 });
-    expect(issues.comment.mock.calls[0][1]).toContain("**Type (reply, comment or dm)**");
+    expect(issues.comment.mock.calls[0][1]).toContain("**Type (reply, comment, dm or debate)**");
     expect(askJson).not.toHaveBeenCalled();
     expect(issues.close).not.toHaveBeenCalled();
   });

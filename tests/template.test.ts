@@ -5,9 +5,9 @@ import { join } from "node:path";
 const read = (rel: string) => readFile(join(process.cwd(), "template", rel), "utf8");
 
 describe("data repo template", () => {
-  it("pins every workflow to engine v0.4.0", async () => {
+  it("pins every workflow to engine v0.4.1", async () => {
     for (const wf of ["post.yml", "engage.yml", "engage-weekly.yml"]) {
-      expect(await read(`.github/workflows/${wf}`), wf).toContain("ref: ${{ vars.ENGINE_REF || 'v0.4.0' }}");
+      expect(await read(`.github/workflows/${wf}`), wf).toContain("ref: ${{ vars.ENGINE_REF || 'v0.4.1' }}");
     }
   });
 
@@ -51,7 +51,7 @@ describe("data repo template", () => {
   it("ships an issue form whose fields match the parser", async () => {
     const form = await read(".github/ISSUE_TEMPLATE/engage.yml");
     expect(form).toContain("labels: [engage]");
-    for (const s of ["label: Type", "- reply", "- comment", "- dm", "label: Text", "label: Context"]) expect(form).toContain(s);
+    for (const s of ["label: Type", "- reply", "- comment", "- dm", "- debate", "label: Text", "label: Context"]) expect(form).toContain(s);
     expect(form).toMatch(/id: text[\s\S]*?required: true/);
     expect(form).toMatch(/id: context[\s\S]*?required: false/);
   });

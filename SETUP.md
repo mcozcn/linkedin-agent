@@ -49,7 +49,7 @@ Replace `<you>` with your GitHub user name in the commands below.
 
    Optionally set `GH_READ_TOKEN`: a fine-grained personal access token with read-only access to the repos the agent should learn from (Contents, Pull requests and Metadata: read). Without it the agent still finds your commits and merged PRs in public repos, using the workflow's own token.
 
-7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.4.0`).
+7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.4.1`).
 
 8. Write your voice. Open Claude Code in the data repo and run `/linkedin-voice`. Commit and push the style guide.
 
@@ -77,7 +77,7 @@ Replace `<you>` with your GitHub user name in the commands below.
 
 14. Engagement drafts. LinkedIn does not let the agent read comments or messages, so you paste them in.
 
-    - On the phone: in the data repo on GitHub, open a new issue with the **Engage** form. Pick the type (`reply`, `comment` or `dm`), paste the text and, if you like, add context. A few minutes later the drafts arrive as a comment and the issue closes. Send the one you like yourself. If a field was missing or every draft broke a rule, the issue stays open: fix it, then remove the `engage` label and add it again. For new drafts on a closed issue, reopen it first.
+    - On the phone: in the data repo on GitHub, open a new issue with the **Engage** form. Pick the type (`reply`, `comment`, `dm` or `debate`), paste the text and, if you like, add context. For `debate`, paste the post with its comments and say in the context whom you answer and what you want to correct; you get three tones (a leading question, a clear correction, a short "actually"), and any claim the drafts add from outside the thread is marked `[kontrol et: ...]` for you to verify. A few minutes later the drafts arrive as a comment and the issue closes. Send the one you like yourself. If a field was missing or every draft broke a rule, the issue stays open: fix it, then remove the `engage` label and add it again. For new drafts on a closed issue, reopen it first.
     - On the computer: run `/linkedin-engage` in Claude Code in the data repo and paste the text.
     - Every Monday at 09:00 Istanbul time (once `ENABLE_SCHEDULE` is `true`) an issue lists topics, articles worth a comment and reminders from `engage/watchlist.md`. Run it any time with `gh workflow run linkedin-engage-weekly --repo <you>/linkedin-data`. The same workflow has a separate cleanup job that runs every Monday whether or not `ENABLE_SCHEDULE` is set: it replaces the text of closed engage issues older than 30 days with `[silindi]` and deletes the agent's comments on them. GitHub keeps the edit history, which only you can see in a private repo; delete an issue yourself to remove it completely.
 

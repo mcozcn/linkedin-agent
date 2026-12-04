@@ -4,7 +4,7 @@ import { hardRuleViolations, linkViolations, SECRET_PATTERNS } from "../review.j
 import { EngageDraftsSchema } from "../schemas.js";
 import type { EngageInput, EngageType } from "./issue.js";
 
-export const ENGAGE_LIMITS: Record<EngageType, number> = { reply: 1250, comment: 1250, dm: 2000 };
+export const ENGAGE_LIMITS: Record<EngageType, number> = { reply: 1250, comment: 1250, dm: 2000, debate: 1250 };
 const MAX_DRAFTS = 3;
 const MAX_NOTE_CHARS = 200;
 
@@ -27,6 +27,12 @@ Never invent the author's experiences, numbers or facts. If a draft would need o
 const BY_TYPE: Record<EngageType, string> = {
   reply: `The source material is a comment someone left on the author's own post. Answer the comment's actual point. No empty praise and no thank-you formula such as "Great point!" or "Thanks for sharing".`,
   comment: `The source material is someone else's LinkedIn post. The comment must add something: a first-hand experience, a number or a pointed question. Never promote the author's own posts, products or projects.`,
+  debate: `The source material is a LinkedIn post and the discussion under it. The author wants to join and correct a claim made there. The author's note, if given, says whom to answer and what to correct; otherwise answer the last claim that is wrong.
+Read the whole thread before writing, so the draft doesn't repeat a point already made or miss one already conceded.
+First, concede in one short clause what the other person gets right. Then correct the wrong part with a concrete argument: a mechanism, a counterexample, a number or a known edge case.
+Exactly 3 drafts, in this order: A) a question that leads the other person to see the gap themselves; B) a clear correction with the reasoning; C) a short, calm "actually" in at most two sentences. Start each note with its letter.
+No sarcasm, no personal remarks, no condescension ("obviously", "everyone knows", "basic", "açıkçası", "herkes bilir"), no appeals to the author's titles or years of experience, and no tagging people who are not in the thread.
+You may use general technical knowledge, but every concrete claim that is not in the thread or the author's note (a version, a number, a date, a benchmark, a quote, what a document says) must be wrapped as [kontrol et: the claim], so the author verifies it before sending. Never invent the author's own experiences.`,
   dm: `The source material is a direct message sent to the author. Never make a commitment on the author's behalf. Every decision (a price, a date, a meeting, accepting work, availability) stays open as a placeholder in the form [karar: what needs deciding], which the author fills in before sending.`,
 };
 
