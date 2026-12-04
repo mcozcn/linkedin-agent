@@ -14,7 +14,6 @@ import {
   previousMonth,
   signedPct,
   THRESHOLD_PCT,
-  WINDOW_DAYS,
   type Dimension,
   type GroupStat,
   type MonthSummary,
@@ -52,19 +51,25 @@ export function postLink(url: string): string {
   }
 }
 
+/** Records a cell that holds a number the code computed, so the learnings check knows which numbers exist. */
+function num(numbers: string[] | undefined, cell: string): string {
+  numbers?.push(cell);
+  return cell;
+}
+
 function table(header: string[], rows: string[][]): string {
   return [`| ${header.join(" | ")} |`, `|${header.map(() => "---").join("|")}|`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
 }
 
-function postsTable(posts: PostStat[], base: number | null, withLinks: boolean): string {
+function postsTable(posts: PostStat[], base: number | null, withLinks: boolean, numbers?: string[]): string {
   const header = [...(withLinks ? ["Post"] : []), "Topic", "Published", "Impressions", "Engagement rate", "Against the 8-week average"];
   const rows = posts.map((s) => [
     ...(withLinks ? [postLink(s.url) || "-"] : []),
     s.external ? "(not by the agent)" : plainLine(s.topic) || "-",
     s.publishedOn,
-    String(s.impressions),
-    pct(s.rate),
-    s.early ? EARLY : signedOrDash(deltaPct(s.rate, base)),
+    num(numbers, String(s.impressions)),
+    num(numbers, pct(s.rate)),
+    s.early ? EARLY : num(numbers, signedOrDash(deltaPct(s.rate, base))),
   ]);
   return table(header, rows);
 }
@@ -93,22 +98,30 @@ export function formatIngestNote(a: { measuredOn: string[]; changed: PostStat[];
 const DIMENSION_NAMES: Record<Dimension, string> = { source: "Source", language: "Language", weekday: "Weekday", tag: "Topic tag" };
 const VERDICT_NOTES = { good: "good", weak: "weak", average: "", few: FEW } as const;
 
-function groupsTable(groups: GroupStat[]): string {
+function groupsTable(groups: GroupStat[], numbers?: string[]): string {
   if (!groups.length) return "No measured agent posts in the last 8 weeks.";
   return table(
     ["Group", "Value", "Posts", "Engagement rate", "Against the average", "Note"],
-    groups.map((g) => [DIMENSION_NAMES[g.dimension], plainLine(g.key), String(g.posts), pct(g.meanRate), signedOrDash(g.deltaPct), VERDICT_NOTES[g.verdict]]),
+    groups.map((g) => [
+      DIMENSION_NAMES[g.dimension],
+      plainLine(g.key),
+      num(numbers, String(g.posts)),
+      num(numbers, pct(g.meanRate)),
+      num(numbers, signedOrDash(g.deltaPct)),
+      VERDICT_NOTES[g.verdict],
+    ]),
   );
 }
 
-function summaryTable(cur: MonthSummary, prev: MonthSummary): string {
+function summaryTable(cur: MonthSummary, prev: MonthSummary, numbers?: string[]): string {
   const change = monthChange(cur, prev);
+  const n = (cell: string) => num(numbers, cell);
   return table(
     ["", cur.month, prev.month, "Change"],
     [
-      ["Posts", String(cur.posts), String(prev.posts), `${change.posts > 0 ? "+" : ""}${change.posts}`],
-      ["Impressions", String(cur.impressions), String(prev.impressions), signedOrDash(change.impressionsPct)],
-      ["Average engagement rate", pct(cur.meanRate), pct(prev.meanRate), signedOrDash(change.ratePct)],
+      ["Posts", n(String(cur.posts)), n(String(prev.posts)), n(`${change.posts > 0 ? "+" : ""}${change.posts}`)],
+      ["Impressions", n(String(cur.impressions)), n(String(prev.impressions)), n(signedOrDash(change.impressionsPct))],
+      ["Average engagement rate", n(pct(cur.meanRate)), n(pct(prev.meanRate)), n(signedOrDash(change.ratePct))],
     ],
   );
 }
@@ -120,26 +133,35 @@ function suggestions(groups: GroupStat[]): string[] {
     .map((g) => `- ${DIMENSION_NAMES[g.dimension]} ${plainLine(g.key)}: ${signedOrDash(g.deltaPct)} against the 8-week average (${g.posts} posts).`);
 }
 
-const NUMBER = /\d+(?:[.,]\d+)*/g;
+/** A number with an optional sign; a "+" or "-" right after a letter or digit (as in 2026-11 or week-3) is not a sign. */
+const NUMBER = /(?:(?<![\p{L}\p{N}])([+\-−]))?(\d+(?:[.,]\d+)*)/gu;
 
 function normalizeNumber(s: string): string {
   const n = /^\d{1,3}(?:,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
   return n.replace(/^0+(?=\d)/, "");
 }
 
+/** Every number in `text` as "<digits>" or "-<digits>": "+67%" and "67" give "67", "-67%" gives "-67". */
+function signedNumbers(text: string): string[] {
+  return [...text.matchAll(NUMBER)].map(([, sign, digits]) => {
+    const n = normalizeNumber(digits);
+    return sign === "-" || sign === "−" ? (/^[0.]+$/.test(n) ? n : `-${n}`) : n;
+  });
+}
+
 /**
- * Keeps at most 5 lines that cite at least one number, where every number also appears in the facts the code computed
- * (or is one of the code's own rule numbers). Lines with a link or something that looks like a secret are dropped.
+ * Keeps at most 5 lines that cite at least one number, where every number, sign included, is one the code wrote into
+ * the report's tables (`factNumbers`: counts, impressions, rates and changes, never dates or topic text). An unsigned
+ * number in a line matches a positive value only. Lines with a link or something that looks like a secret are dropped.
  */
-export function validateLearnings(lines: string[], facts: string): string[] {
-  const rules = [MATURE_DAYS, WINDOW_DAYS / 7, MIN_GROUP_POSTS, THRESHOLD_PCT].map(String);
-  const allowed = new Set([...(facts.match(NUMBER) ?? []), ...rules].map(normalizeNumber));
+export function validateLearnings(lines: string[], factNumbers: string[]): string[] {
+  const allowed = new Set(factNumbers.flatMap(signedNumbers));
   return lines
     .map((l) => l.trim())
     .filter((l) => {
       if (!l || linkViolations(l).length || SECRET_PATTERNS.some((p) => p.test(l))) return false;
-      const numbers = l.match(NUMBER) ?? [];
-      return numbers.length > 0 && numbers.every((n) => allowed.has(normalizeNumber(n)));
+      const numbers = signedNumbers(l);
+      return numbers.length > 0 && numbers.every((n) => allowed.has(n));
     })
     .slice(0, MAX_LEARNINGS);
 }
@@ -152,10 +174,11 @@ Groups marked "${FEW}" have too few posts: draw no conclusion from them.
 Posting days, times and the language order are the author's decision: phrase anything about them as a suggestion.
 Plain text only: no links, no Markdown.`;
 
-export async function writeLearnings(askJson: AskJson, facts: string): Promise<string[]> {
+/** `factNumbers` are the number cells of `facts`, as validateLearnings takes them. */
+export async function writeLearnings(askJson: AskJson, facts: string, factNumbers: string[]): Promise<string[]> {
   const user = `FACTS:\n<source_material>\n${stripFenceTags(facts)}\n</source_material>`;
   const out = await askJson({ schema: LearningsSchema, system: SYSTEM, user });
-  return validateLearnings(out.learnings, facts);
+  return validateLearnings(out.learnings, factNumbers);
 }
 
 /** The monthly report for the month before `today`. Every number comes from the code; Claude only comments. */
@@ -182,18 +205,19 @@ export async function buildMonthlyReport(a: { askJson: AskJson; stats: PostStat[
   if (!sufficient) {
     lines.push(`${NOT_ENOUGH_DATA}: ${month} needs at least ${MIN_GROUP_POSTS} measured agent posts and a group with ${MIN_GROUP_POSTS} or more posts. Only the tables are shown.`);
   } else {
+    const numbers: string[] = [];
     const facts = [
       `MONTH: ${month}`,
-      summaryTable(cur, prev),
+      summaryTable(cur, prev, numbers),
       "BEST POSTS:",
-      postsTable(best, base, false),
+      postsTable(best, base, false, numbers),
       "WEAKEST POSTS:",
-      postsTable(weakest, base, false),
-      `GROUPS (last 8 weeks, average ${pct(base)}):`,
-      groupsTable(groups),
+      postsTable(weakest, base, false, numbers),
+      `GROUPS (last 8 weeks, average ${num(numbers, pct(base))}):`,
+      groupsTable(groups, numbers),
     ].join("\n");
     try {
-      const kept = await writeLearnings(a.askJson, facts);
+      const kept = await writeLearnings(a.askJson, facts, numbers);
       learnings = kept.length;
       lines.push(...(kept.length ? kept.map((l) => `- ${plainLine(l)}`) : ["No learning passed the number check this month."]));
     } catch (err) {
