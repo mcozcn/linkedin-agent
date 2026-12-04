@@ -80,7 +80,7 @@ En fazla 3 satırlık özet; yalnızca yeterli verisi olan ve ortalamadan %25'te
 
 ## Güvenlik ve gizlilik
 
-- Ham Excel takipçi demografisi gibi bilgiler içerir; okunduktan sonra silinir. `metrics.json`'a yalnızca gönderi başına sayılar yazılır.
+- Ham Excel takipçi demografisi gibi bilgiler içerir; hiçbir zaman GitHub'a çıkmaz ve komut ona dokunmaz (silmez, kopyalamaz). `metrics.json`'a yalnızca gönderi başına sayılar yazılır.
 - Gerçek bir dışa aktarım dosyası hiçbir repoya girmez. Testler aynı yapıda, uydurma sayılarla üretilmiş sahte bir dosya kullanır.
 - Claude'un yorumundaki her sayı kodun verdiği sayılarla karşılaştırılır; uymayan sayı içeren madde atılır. Link ve gizli anahtar kuralları uygulanır.
 - Dışa aktarımdan gelen metinler (gönderi başlığı gibi) güvenilmez kabul edilir: istemde `<source_material>` içinde, Issue'da `plainLine` ile.
@@ -90,7 +90,7 @@ En fazla 3 satırlık özet; yalnızca yeterli verisi olan ve ortalamadan %25'te
 
 | Durum | Davranış |
 |---|---|
-| Excel okunamıyor ya da biçim değişmiş | Bulunamayan sütunları yazan Issue; `metrics.json`'a dokunulmaz, dosya silinmez |
+| Excel okunamıyor ya da biçim değişmiş | Komut bulunamayan sütunları terminale yazar ve hatayla çıkar; `metrics.json`'a dokunulmaz, commit ve Issue yok |
 | Hiç satır eşleşmiyor | Not Issue'sunda söylenir (ör. yanlış tarih aralığı) |
 | Ay içinde yeterli veri yok | Rapor "öneri için veri yetersiz" der, yalnızca tabloları gösterir |
 | Push'u repo sahibi yapmamış | Workflow çalışmaz |

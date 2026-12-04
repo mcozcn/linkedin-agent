@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Read the user's LinkedIn analytics export from the data repo, keep per-post numbers in `analytics/metrics.json`, open a short note after each upload and a monthly report, and feed a short performance hint back into topic selection.
+**Goal:** Read the user's LinkedIn analytics export on their own computer (the file never reaches GitHub), keep per-post numbers in the data repo's `analytics/metrics.json`, open a short note after each ingest and a monthly report, and feed a short performance hint back into topic selection.
 
-**Architecture:** A source interface (`src/analytics/source.ts`) hides where numbers come from; today the only source is the Excel export (`src/analytics/export.ts`, on top of a tiny xlsx reader `src/analytics/xlsx.ts`). `store.ts` merges dated measurements into `analytics/metrics.json` and joins them to `posts/*.json` by the urn's numeric id. `stats.ts` is pure arithmetic; `report.ts` formats the note and the monthly report, where Claude may only add up to 5 learnings whose numbers are checked against the code's numbers. `run.ts` holds the testable flows behind the thin entry points `src/ingest-main.ts` (`npm run ingest`) and `src/report-main.ts` (`npm run report`). Topic selection gets 1–2 topic tags per post and an optional hint of at most 3 lines.
+**Architecture:** A source interface (`src/analytics/source.ts`) hides where numbers come from; today the only source is the Excel export (`src/analytics/export.ts`, on top of a tiny xlsx reader `src/analytics/xlsx.ts`). `store.ts` merges dated measurements into `analytics/metrics.json` and joins them to `posts/*.json` by the urn's numeric id. `stats.ts` is pure arithmetic; `report.ts` formats the note and the monthly report, where Claude may only add up to 5 learnings whose numbers are checked against the code's numbers. `run.ts` holds the testable flows behind the thin entry points `src/ingest-main.ts` (`npm run ingest -- <file.xlsx>`, run locally by the user) and `src/report-main.ts` (`npm run report`, run by a workflow). `local.ts` holds what only the local ingest needs: finding the data repo, the user's own GitHub auth (`GITHUB_TOKEN` or `gh auth token`) and git with the user's own identity. Topic selection gets 1–2 topic tags per post and an optional hint of at most 3 lines.
 
 **Tech Stack:** TypeScript ESM (NodeNext, `.js` import suffixes), tsx, Vitest, zod 4, `fflate` (unzip) + the existing `fast-xml-parser` (XML), GitHub REST API via the existing notifier, GitHub Actions.
 
@@ -12,7 +12,8 @@
 
 ## Global Constraints
 
-- Engine version after this plan: `v0.5.0`. Every data-repo workflow (`post.yml`, `engage.yml`, `engage-weekly.yml`, `analytics-ingest.yml`, `analytics-report.yml`) defaults to `ENGINE_REF` `v0.5.0`.
+- Engine version after this plan: `v0.5.0`. Every data-repo workflow (`post.yml`, `engage.yml`, `engage-weekly.yml`, `analytics-report.yml`) defaults to `ENGINE_REF` `v0.5.0`.
+- The raw export never reaches GitHub: it is read on the user's computer by `npm run ingest -- <file.xlsx> [more.xlsx ...]`, never copied, moved or deleted, and only `analytics/metrics.json` is committed. There is no ingest workflow and no upload folder in the data repo.
 - New dependency, exactly one: `fflate` pinned to `0.8.3` (`"fflate": "0.8.3"`, no caret). Reason: an .xlsx is a zip of XML files; `fflate` is a zero-dependency MIT unzipper (and zipper, used for test fixtures), and the XML is parsed with the `fast-xml-parser` the engine already ships, so no spreadsheet library (exceljs, read-excel-file with 4 dependencies) is needed.
 - Data source for now: the LinkedIn analytics export (Excel). The API source is out of scope; it would be a second `MetricsSource`.
 - The per-post sheet is found by its header row, never by sheet name (sheet names follow the user's LinkedIn UI language). Turkish header names are verified against a real export; English names are best guesses and must be marked "NOT verified" in a code comment.
@@ -28,10 +29,10 @@
 - Every number in a report comes from code. Claude writes at most 5 learnings; a learning with a number that is not in the code's facts is dropped. Link and secret rules apply; model text is escaped with `plainLine`.
 - Not enough data: the monthly report still opens, says `Öneri için veri yetersiz` and shows only the tables.
 - Selection hint: at most 3 lines, only from groups with enough posts and at least 25% off; told to the model as a hint, not a rule, keep variety; absent when there is no data. Posting days, times and language order never change automatically.
-- Ingest workflow: on push to `main` under `analytics/inbox/**`, only when `github.actor == github.repository_owner` (checked again in code), `contents: write`, `issues: write`, no LinkedIn token, no Claude secret.
+- Local ingest: data repo from env `DATA_DIR` (relative to where the command ran) or `../linkedin-data` next to the engine; it must be a git checkout with `posts/`, else a clear error. Order: parse every file → `git pull --rebase --autostash` → merge → commit only `analytics/metrics.json` (`git commit -- <path>`) → push. Git runs with the user's own identity (never `src/git.ts`, which sets the Actions bot identity). The note is printed to stdout and opened as a closed issue with `GITHUB_TOKEN` or `gh auth token` (execFile, no shell) on `GITHUB_REPOSITORY` or the repo parsed from the data repo's `origin`; without a token the note is only printed and the ingest still succeeds.
 - Report workflow: `contents: read`, `issues: write`, no LinkedIn token; cron `0 6 * * 1` (every Monday 06:00 UTC = 09:00 Istanbul) plus `workflow_dispatch`; GitHub cron ORs day-of-month and day-of-week, so the engine itself skips scheduled runs whose local date is after the 7th; the schedule is gated by `ENABLE_SCHEDULE`; manual runs always report.
-- A failed export read: an issue names the missing columns; `metrics.json` is not changed by that file and the file is not deleted.
-- Logs and step summaries carry counts only, never numbers or names from the export.
+- A failed export read (any of the given files): print the missing columns, exit 1; nothing is pulled, written, committed or opened.
+- The report workflow's logs and step summary carry counts only.
 - Public repo hygiene: no private names, no real metrics, generic examples only (Jane Doe, example.test).
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Pushing, tagging and changing the user's data repo each need the user's explicit yes (Task 10 only).
@@ -49,21 +50,22 @@
 | `src/analytics/store.ts` | Create | `analytics/metrics.json` schema, load/save, `mergeBatch`, `joinPosts` |
 | `src/analytics/stats.ts` | Create | Pure stats: post stats, baseline, groups, month summary/change, selection hint |
 | `src/analytics/report.ts` | Create | Ingest note, failure issue, monthly report, learnings validation |
+| `src/analytics/local.ts` | Create | Local ingest helpers: `resolveDataDir`, `repoFromRemote`, `githubAuth`, `createLocalGit`, `execFile` |
 | `src/analytics/run.ts` | Create | `runIngest`, `runReport`, `isFirstWeekOfMonth` |
-| `src/ingest-main.ts`, `src/report-main.ts` | Create | Entry points |
+| `src/ingest-main.ts` | Create | Local entry point: `npm run ingest -- <file.xlsx> ...` |
+| `src/report-main.ts` | Create | Workflow entry point: `npm run report` |
 | `src/posts.ts` | Modify | `topicTags` on `PostRecord`; `knownTopicTags` |
 | `src/schemas.ts` | Modify | `topicTags` in `SelectionSchema`; `LearningsSchema` |
 | `src/select.ts` | Modify | Tags (prompt + normalization), known tags, performance hint |
 | `src/pipeline.ts` | Modify | Pass known tags and hint; store tags in the record |
-| `template/analytics/inbox/.gitkeep` | Create | Upload folder |
-| `template/.github/workflows/analytics-ingest.yml`, `analytics-report.yml` | Create | Workflows |
+| `template/.github/workflows/analytics-report.yml` | Create | Monthly report workflow |
 | `template/.github/workflows/post.yml`, `engage.yml`, `engage-weekly.yml` | Modify | `ENGINE_REF` default `v0.5.0` |
 | `README.md`, `SETUP.md` | Modify | Analytics docs, export steps, upgrade note |
 | `tests/helpers/xlsx.ts`, `tests/helpers/export-fixture.ts`, `tests/helpers/analytics.ts` | Create | Synthetic fixtures (not test files: Vitest only runs `tests/**/*.test.ts`) |
-| `tests/xlsx.test.ts`, `tests/analytics-export.test.ts`, `tests/analytics-store.test.ts`, `tests/analytics-stats.test.ts`, `tests/analytics-report.test.ts`, `tests/analytics-run.test.ts` | Create | Tests |
+| `tests/xlsx.test.ts`, `tests/analytics-export.test.ts`, `tests/analytics-store.test.ts`, `tests/analytics-stats.test.ts`, `tests/analytics-report.test.ts`, `tests/analytics-local.test.ts`, `tests/analytics-run.test.ts` | Create | Tests |
 | `tests/select.test.ts`, `tests/posts.test.ts`, `tests/pipeline.test.ts`, `tests/template.test.ts`, `tests/init.test.ts` | Modify | Tests |
 
-`src/init.ts` needs no change: it copies `template/` recursively, so the new workflows and `analytics/inbox/.gitkeep` arrive in new data repos; `tests/init.test.ts` asserts it.
+`src/init.ts` needs no change: it copies `template/` recursively, so the new report workflow arrives in new data repos; `tests/init.test.ts` asserts it. `analytics/metrics.json` is created by the first ingest.
 
 **metrics.json shape** (written by `saveMetrics`, validated by `MetricsFileSchema`):
 
@@ -85,7 +87,7 @@
 
 Whether a post is the agent's is decided on read (`joinPosts`), not stored: a record whose urn is fixed by hand later is matched without rewriting `metrics.json`. Posts without a record are the spec's "agent dışı" posts: kept, counted in the note, left out of groups and averages.
 
-**Measured date.** The export file name ends with the range end date (`..._2025-12-05_2026-12-04.xlsx`); that date is the measured date. A file without it uses the ingest day in the configured time zone.
+**Measured date.** The export file name ends with the range end date (`..._2025-12-05_2026-12-04.xlsx`); that date is the measured date. A file without it uses the ingest day in the configured time zone. Only the file's base name is used; the full local path is never stored or put in an issue.
 
 ---
 
@@ -358,14 +360,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Produces (`source.ts`):
   - `interface MetricsRow { postId: string; url: string; publishedOn: string | null; impressions: number; membersReached?: number; reactions?: number; comments?: number; reposts?: number; engagements?: number; saves?: number; sends?: number }`
   - `interface MetricsBatch { measuredOn: string; rows: MetricsRow[]; skippedRows: number }`
-  - `interface PendingBatch { label: string; load(): Promise<MetricsBatch>; consume(): Promise<string[]> }`
+  - `interface PendingBatch { label: string; load(): Promise<MetricsBatch> }` (`label` is the file's base name)
   - `interface MetricsSource { pending(today: string): Promise<PendingBatch[]> }`
 - Produces (`export.ts`):
-  - `const INBOX_DIR = "analytics/inbox"`
   - `class ExportFormatError extends Error { readonly missing: string[] }` (message `The export does not have the per-post columns. Missing: <names>`; each name `"<English> (<Turkish>)"`)
   - `function parseCount(raw: string): number | null`, `function parseDate(raw: string): string | null`, `function postIdFromUrl(url: string): string | null`, `function measuredOnFromFileName(fileName: string, fallback: string): string`
   - `function parseExport(data: Uint8Array, fileName: string, today: string): MetricsBatch`
-  - `function createExportSource(dataDir: string): MetricsSource`
+  - `function createExportSource(paths: string[]): MetricsSource` (one batch per named file, in order; files are only read, never copied, moved or deleted; a missing file fails on `load`)
 - Produces (test helper `tests/helpers/export-fixture.ts`): `TR_HEADER: string[]`, `trRow(p): Cell[]`, `trExport(rows?: Cell[][]): Uint8Array` (a synthetic Turkish-shaped export: `KEŞİF`, `ETKİLEŞİM`, `EN SON GÖNDERİLER`, `TAKİPÇİLER`, `KİTLE DEMOGRAFİSİ`; post rows for ids `7000000000000000001` (share, 02.11.2026, 1.240 impressions, 30/5/2) and `7000000000000000002` (ugcPost, 20.11.2026, 300 impressions, 6/0/0) and one row with no URL).
 
 - [ ] **Step 1: Write the source interface**
@@ -399,16 +400,14 @@ export interface MetricsBatch {
   skippedRows: number;
 }
 
-/** One unit of input, such as one export file. `load` may throw; `consume` runs only after the batch is stored. */
+/** One unit of input, such as one export file. `load` may throw; nothing is stored until every batch has loaded. */
 export interface PendingBatch {
-  /** Shown to the user in issues: a file name, never file content. */
+  /** Shown to the user: a file name, never file content. */
   label: string;
   load(): Promise<MetricsBatch>;
-  /** Removes the consumed input and returns the repo-relative paths it changed, for the commit. */
-  consume(): Promise<string[]>;
 }
 
-/** Where post metrics come from. Today: LinkedIn's analytics export. Later, if LinkedIn approves it: the API. */
+/** Where post metrics come from. Today: export files the user names on the command line. Later, if LinkedIn approves it: the API. */
 export interface MetricsSource {
   pending(today: string): Promise<PendingBatch[]>;
 }
@@ -468,7 +467,7 @@ export function trExport(rows?: Cell[][]): Uint8Array {
 
 ```ts
 import { describe, it, expect } from "vitest";
-import { mkdtemp, mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -589,24 +588,22 @@ describe("parseExport", () => {
 });
 
 describe("createExportSource", () => {
-  it("lists .xlsx files in analytics/inbox, loads them and deletes a file only when consumed", async () => {
+  it("loads the named files in order and leaves them where they are", async () => {
     const dir = await mkdtemp(join(tmpdir(), "la-src-"));
-    await mkdir(join(dir, "analytics", "inbox"), { recursive: true });
-    await writeFile(join(dir, "analytics", "inbox", FILE), trExport());
-    await writeFile(join(dir, "analytics", "inbox", ".gitkeep"), "");
-    await writeFile(join(dir, "analytics", "inbox", "notes.txt"), "x");
+    await writeFile(join(dir, FILE), trExport());
+    await writeFile(join(dir, "second.xlsx"), trExport());
 
-    const pending = await createExportSource(dir).pending("2026-12-10");
-    expect(pending.map((p) => p.label)).toEqual([`analytics/inbox/${FILE}`]);
-    expect((await pending[0].load()).rows).toHaveLength(2);
-    expect(await readdir(join(dir, "analytics", "inbox"))).toContain(FILE);
-    expect(await pending[0].consume()).toEqual([`analytics/inbox/${FILE}`]);
-    expect((await readdir(join(dir, "analytics", "inbox"))).sort()).toEqual([".gitkeep", "notes.txt"]);
+    const pending = await createExportSource([join(dir, FILE), join(dir, "second.xlsx")]).pending("2026-12-10");
+    expect(pending.map((p) => p.label)).toEqual([FILE, "second.xlsx"]);
+    expect(await pending[0].load()).toMatchObject({ measuredOn: "2026-12-04", skippedRows: 1 });
+    expect((await pending[1].load()).measuredOn).toBe("2026-12-10");
+    expect((await readdir(dir)).sort()).toEqual([FILE, "second.xlsx"].sort());
   });
 
-  it("returns nothing when the inbox does not exist", async () => {
+  it("fails on load, not on listing, when a file does not exist", async () => {
     const dir = await mkdtemp(join(tmpdir(), "la-src-"));
-    expect(await createExportSource(dir).pending("2026-12-10")).toEqual([]);
+    const [p] = await createExportSource([join(dir, "missing.xlsx")]).pending("2026-12-10");
+    await expect(p.load()).rejects.toThrow("ENOENT");
   });
 });
 ```
@@ -621,12 +618,11 @@ Expected: FAIL, `Failed to resolve import "../src/analytics/export.js"`.
 `src/analytics/export.ts`:
 
 ```ts
-import { readdir, readFile, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { basename } from "node:path";
 import type { MetricsBatch, MetricsRow, MetricsSource, PendingBatch } from "./source.js";
 import { readXlsx } from "./xlsx.js";
 
-export const INBOX_DIR = "analytics/inbox";
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 /** The header is row 1 in the verified Turkish export; a few more rows are searched in case another language adds a note row. */
 const HEADER_SEARCH_ROWS = 5;
@@ -768,23 +764,17 @@ export function parseExport(data: Uint8Array, fileName: string, today: string): 
   return { measuredOn: measuredOnFromFileName(fileName, today), rows, skippedRows };
 }
 
-/** Every .xlsx file in analytics/inbox/ is one pending batch; consuming it deletes the file. */
-export function createExportSource(dataDir: string): MetricsSource {
+/** The export files the user named, in the given order. Files are only read into memory: never copied, moved or deleted. */
+export function createExportSource(paths: string[]): MetricsSource {
   return {
     async pending(today) {
-      const names = (await readdir(join(dataDir, INBOX_DIR)).catch(() => [] as string[])).filter((n) => /\.xlsx$/i.test(n)).sort();
-      return names.map((name): PendingBatch => {
-        const rel = `${INBOX_DIR}/${name}`;
-        const path = join(dataDir, rel);
+      return paths.map((path): PendingBatch => {
+        const name = basename(path);
         return {
-          label: rel,
+          label: name,
           async load() {
-            if ((await stat(path)).size > MAX_FILE_BYTES) throw new Error(`${rel} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`);
+            if ((await stat(path)).size > MAX_FILE_BYTES) throw new Error(`${name} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`);
             return parseExport(new Uint8Array(await readFile(path)), name, today);
-          },
-          async consume() {
-            await rm(path);
-            return [rel];
           },
         };
       });
@@ -807,7 +797,7 @@ Expected: `Tests  10 passed (10)`; typecheck clean; full suite `183 passed`.
 
 ```bash
 git add src/analytics/source.ts src/analytics/export.ts tests/helpers/export-fixture.ts tests/analytics-export.test.ts
-git commit -m "analytics: metrics source interface and LinkedIn export parser (header aliases, TR/EN numbers and dates, post ids)
+git commit -m "analytics: metrics source interface and LinkedIn export parser (header aliases, TR/EN numbers and dates, post ids, file-list source)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -2010,7 +2000,6 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `interface Issue { title: string; body: string }`
   - `pct(rate: number | null): string` (`0.032` → `3.2%`), `postLink(url: string): string` (`<https://...linkedin.com/...>` or `""`)
   - `formatIngestNote(a: { measuredOn: string[]; changed: PostStat[]; base: number | null; skippedRows: number }): Issue` (title `[linkedin-agent] Analytics: export read (<dates>)`)
-  - `formatIngestFailures(failures: { label: string; message: string }[]): Issue` (title `[linkedin-agent] Analytics: an export could not be read`)
   - `validateLearnings(lines: string[], facts: string): string[]`
   - `writeLearnings(askJson: AskJson, facts: string): Promise<string[]>`
   - `buildMonthlyReport(a: { askJson: AskJson; stats: PostStat[]; today: string }): Promise<Issue & { sufficient: boolean; learnings: number }>` (title `[linkedin-agent] Analytics: monthly report <YYYY-MM>` for the month before `today`)
@@ -2023,7 +2012,7 @@ Report rules the code implements: the summary compares the month with the month 
 
 ```ts
 import { describe, it, expect, vi } from "vitest";
-import { buildMonthlyReport, formatIngestFailures, formatIngestNote, postLink, validateLearnings } from "../src/analytics/report.js";
+import { buildMonthlyReport, formatIngestNote, postLink, validateLearnings } from "../src/analytics/report.js";
 import { postStats } from "../src/analytics/stats.js";
 import { joined, rated } from "./helpers/analytics.js";
 
@@ -2073,6 +2062,7 @@ describe("formatIngestNote", () => {
     expect(note.body).toContain("8-week average engagement rate: 6.0%.");
     expect(note.body).toContain("Posts not by the agent with new numbers: 1.");
     expect(note.body).toContain("Rows skipped (no post link or no impressions): 1.");
+    expect(note.body).toContain("The export file stayed on your computer.");
   });
 
   it("says so when no row matched a post by the agent, or nothing was new", () => {
@@ -2083,13 +2073,6 @@ describe("formatIngestNote", () => {
     const none = formatIngestNote({ measuredOn: ["2026-12-04"], changed: [], base: null, skippedRows: 0 }).body;
     expect(none).toContain("No new numbers: this export was already read.");
     expect(none).toContain("No 8-week average yet.");
-  });
-
-  it("names the files and missing columns on failure, escaped", () => {
-    const f = formatIngestFailures([{ label: "analytics/inbox/a_b.xlsx", message: "Missing: Impressions (Gösterim sayısı)" }]);
-    expect(f.title).toBe("[linkedin-agent] Analytics: an export could not be read");
-    expect(f.body).toContain("- analytics/inbox/a\\_b.xlsx: Missing: Impressions (Gösterim sayısı)");
-    expect(f.body).toContain("stays in analytics/inbox/ and added nothing to analytics/metrics.json");
   });
 });
 
@@ -2276,19 +2259,8 @@ export function formatIngestNote(a: { measuredOn: string[]; changed: PostStat[];
   lines.push(`Posts younger than ${MATURE_DAYS} days are marked "${EARLY}" and stay out of the averages.`);
   if (external) lines.push(`Posts not by the agent with new numbers: ${external}. They are kept in analytics/metrics.json but not in the averages.`);
   if (a.skippedRows) lines.push(`Rows skipped (no post link or no impressions): ${a.skippedRows}.`);
-  lines.push("", "The export file was deleted after reading. Only per-post numbers were kept.");
+  lines.push("", "The export file stayed on your computer. Only per-post numbers went to analytics/metrics.json.");
   return { title: `${P} Analytics: export read (${dates.join(", ")})`, body: lines.join("\n") + "\n" };
-}
-
-export function formatIngestFailures(failures: { label: string; message: string }[]): Issue {
-  const lines = ["These exports could not be read:", ""];
-  for (const f of failures) lines.push(`- ${plainLine(f.label)}: ${plainLine(f.message).slice(0, 500)}`);
-  lines.push(
-    "",
-    "Each file stays in analytics/inbox/ and added nothing to analytics/metrics.json.",
-    "If LinkedIn changed the export format, the engine needs an update: report the missing column names (never the numbers) on the engine repo. Delete the file from analytics/inbox/ when you no longer need it.",
-  );
-  return { title: `${P} Analytics: an export could not be read`, body: lines.join("\n") + "\n" };
 }
 
 const DIMENSION_NAMES: Record<Dimension, string> = { source: "Source", language: "Language", weekday: "Weekday", tag: "Topic tag" };
@@ -2412,7 +2384,7 @@ export async function buildMonthlyReport(a: { askJson: AskJson; stats: PostStat[
 - [ ] **Step 5: Run the tests**
 
 Run: `npx vitest run tests/analytics-report.test.ts && npm run typecheck && npm test`
-Expected: `Tests  11 passed (11)`; typecheck clean; full suite `217 passed`.
+Expected: `Tests  10 passed (10)`; typecheck clean; full suite `216 passed`.
 
 - [ ] **Step 6: Commit**
 
@@ -2425,7 +2397,255 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 8: Ingest and report flows, `npm run ingest` and `npm run report`
+### Task 8: Local ingest helpers (data repo, GitHub auth, git)
+
+**Files:**
+- Create: `src/analytics/local.ts`
+- Test: `tests/analytics-local.test.ts`
+
+**Interfaces:**
+- Consumes: nothing from earlier tasks (Node only).
+- Produces:
+  - `type Exec = (file: string, args: string[]) => string` and `const execFile: Exec` (`execFileSync`, no shell, trimmed stdout, throws on non-zero exit)
+  - `resolveDataDir(envValue: string | undefined, engineRoot: string, cwd: string): Promise<string>` (`DATA_DIR` resolved against `cwd`, else `<engineRoot>/../linkedin-data`; throws `<dir> is not the data repo (it needs a .git and a posts/ folder). Set DATA_DIR ...` unless `.git` and `posts/` are folders)
+  - `repoFromRemote(url: string): string | null` (`owner/name` from `https://github.com/...`, `git@github.com:...`, `ssh://git@github.com/...`, with or without `.git`)
+  - `type GithubAuth = { ok: true; token: string; repo: string } | { ok: false; reason: string }`, `githubAuth(a: { env: NodeJS.ProcessEnv; exec: Exec; dataDir: string }): GithubAuth` (token: `GITHUB_TOKEN`, else `gh auth token`; repo: `GITHUB_REPOSITORY`, else `git -C <dataDir> remote get-url origin`)
+  - `interface LocalGit { pullRebase(cwd: string): void; commitAndPush(cwd: string, paths: string[], message: string): void }`, `createLocalGit(exec: Exec = execFile): LocalGit`
+
+Why not `src/git.ts`: its `commitAndPush` writes `user.name github-actions[bot]` into the repo config, which is right on a throwaway Actions runner and wrong on the user's own checkout. `createLocalGit` uses the user's identity and credentials, commits only the given paths (`git commit -m <msg> -- <paths>`, so other staged work is left alone) and pulls with `--autostash` so unrelated uncommitted changes do not block it.
+
+- [ ] **Step 1: Write the failing test**
+
+`tests/analytics-local.test.ts`:
+
+```ts
+import { describe, it, expect, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createLocalGit, githubAuth, repoFromRemote, resolveDataDir, type Exec } from "../src/analytics/local.js";
+
+async function dataRepoNextToEngine() {
+  const root = await mkdtemp(join(tmpdir(), "la-local-"));
+  await mkdir(join(root, "linkedin-agent"));
+  await mkdir(join(root, "linkedin-data", ".git"), { recursive: true });
+  await mkdir(join(root, "linkedin-data", "posts"));
+  return root;
+}
+
+describe("resolveDataDir", () => {
+  it("defaults to ../linkedin-data next to the engine and accepts DATA_DIR relative to where the command ran", async () => {
+    const root = await dataRepoNextToEngine();
+    const engine = join(root, "linkedin-agent");
+    expect(await resolveDataDir(undefined, engine, "/elsewhere")).toBe(join(root, "linkedin-data"));
+    expect(await resolveDataDir("../linkedin-data", engine, engine)).toBe(join(root, "linkedin-data"));
+  });
+
+  it("fails clearly when the folder is not a git checkout with posts/", async () => {
+    const root = await dataRepoNextToEngine();
+    await mkdir(join(root, "no-posts", ".git"), { recursive: true });
+    await mkdir(join(root, "no-git", "posts"), { recursive: true });
+    for (const name of ["no-posts", "no-git", "missing"]) {
+      await expect(resolveDataDir(name, root, root)).rejects.toThrow(`${join(root, name)} is not the data repo (it needs a .git and a posts/ folder)`);
+    }
+  });
+});
+
+describe("repoFromRemote", () => {
+  it("reads owner/name from https, ssh and scp-like remotes", () => {
+    expect(repoFromRemote("https://github.com/jane/linkedin-data.git")).toBe("jane/linkedin-data");
+    expect(repoFromRemote("https://github.com/jane/linkedin-data")).toBe("jane/linkedin-data");
+    expect(repoFromRemote("git@github.com:jane/linkedin-data.git\n")).toBe("jane/linkedin-data");
+    expect(repoFromRemote("ssh://git@github.com/jane/linkedin-data.git")).toBe("jane/linkedin-data");
+    expect(repoFromRemote("https://gitlab.example.test/jane/data.git")).toBeNull();
+  });
+});
+
+describe("githubAuth", () => {
+  it("uses GITHUB_TOKEN and GITHUB_REPOSITORY without running anything", () => {
+    const exec = vi.fn<Exec>(() => "");
+    expect(githubAuth({ env: { GITHUB_TOKEN: "T", GITHUB_REPOSITORY: "jane/data" }, exec, dataDir: "/d" })).toEqual({ ok: true, token: "T", repo: "jane/data" });
+    expect(exec).not.toHaveBeenCalled();
+  });
+
+  it("falls back to `gh auth token` and the data repo's origin remote", () => {
+    const exec = vi.fn<Exec>((file, args) => (file === "gh" ? "gho_fake" : "git@github.com:jane/linkedin-data.git"));
+    expect(githubAuth({ env: {}, exec, dataDir: "/d" })).toEqual({ ok: true, token: "gho_fake", repo: "jane/linkedin-data" });
+    expect(exec.mock.calls).toEqual([
+      ["gh", ["auth", "token"]],
+      ["git", ["-C", "/d", "remote", "get-url", "origin"]],
+    ]);
+  });
+
+  it("explains why the issue will be skipped", () => {
+    const noGh = vi.fn<Exec>(() => {
+      throw new Error("not logged in");
+    });
+    expect(githubAuth({ env: {}, exec: noGh, dataDir: "/d" })).toEqual({ ok: false, reason: expect.stringContaining("gh auth login") });
+    const noRemote = vi.fn<Exec>((file) => (file === "gh" ? "gho_fake" : "https://gitlab.example.test/x/y.git"));
+    expect(githubAuth({ env: {}, exec: noRemote, dataDir: "/d" })).toEqual({ ok: false, reason: expect.stringContaining("GITHUB_REPOSITORY") });
+  });
+});
+
+describe("createLocalGit", () => {
+  it("runs git without a shell and never touches the user's identity", () => {
+    const exec = vi.fn<Exec>(() => "");
+    const git = createLocalGit(exec);
+    git.pullRebase("/d");
+    git.commitAndPush("/d", ["analytics/metrics.json"], "analytics: ingest 1 export(s)");
+    expect(exec.mock.calls.map(([file, args]) => [file, ...args].join(" "))).toEqual([
+      "git -C /d pull --rebase --autostash",
+      "git -C /d add -- analytics/metrics.json",
+      "git -C /d commit -m analytics: ingest 1 export(s) -- analytics/metrics.json",
+      "git -C /d pull --rebase --autostash",
+      "git -C /d push",
+    ]);
+  });
+
+  it("commits only the given path even with other staged and unstaged changes, and pushes", async () => {
+    const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    const remote = await mkdtemp(join(tmpdir(), "la-remote-"));
+    run(remote, "init", "--bare", "-b", "main");
+    const work = await mkdtemp(join(tmpdir(), "la-work-"));
+    run(work, "init", "-b", "main");
+    // Test-only identity: CI runners have none, and the code under test must not set one.
+    run(work, "config", "user.name", "t");
+    run(work, "config", "user.email", "t@example.com");
+    run(work, "remote", "add", "origin", remote);
+    await writeFile(join(work, "notes.md"), "a");
+    run(work, "add", "notes.md");
+    run(work, "commit", "-m", "init");
+    run(work, "push", "-u", "origin", "main");
+
+    await mkdir(join(work, "analytics"));
+    await writeFile(join(work, "analytics", "metrics.json"), "{}\n");
+    await writeFile(join(work, "staged.md"), "s");
+    run(work, "add", "staged.md");
+    await writeFile(join(work, "notes.md"), "edited");
+
+    const git = createLocalGit();
+    git.pullRebase(work);
+    git.commitAndPush(work, ["analytics/metrics.json"], "analytics: ingest 1 export(s)");
+
+    expect(run(remote, "log", "-1", "--format=%s", "main")).toBe("analytics: ingest 1 export(s)");
+    expect(run(remote, "show", "--name-only", "--format=", "main")).toBe("analytics/metrics.json");
+    expect(run(work, "status", "--porcelain").split("\n").map((l) => l.trim()).sort()).toEqual(["A  staged.md", "M notes.md"]);
+  });
+});
+```
+
+The last test uses two throwaway git repos in the temp folder (the same pattern as `tests/git.test.ts`); every other test uses a fake `Exec`.
+
+- [ ] **Step 2: Run it to make sure it fails**
+
+Run: `npx vitest run tests/analytics-local.test.ts`
+Expected: FAIL, `Failed to resolve import "../src/analytics/local.js"`.
+
+- [ ] **Step 3: Implement the helpers**
+
+`src/analytics/local.ts`:
+
+```ts
+import { execFileSync } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+/** Runs a program without a shell and returns its trimmed stdout; throws on a non-zero exit. */
+export type Exec = (file: string, args: string[]) => string;
+
+export const execFile: Exec = (file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+async function isDir(path: string): Promise<boolean> {
+  return (await stat(path).catch(() => null))?.isDirectory() ?? false;
+}
+
+/**
+ * The data repo for a local ingest: DATA_DIR (relative to `cwd`) or ../linkedin-data next to the engine.
+ * It must be a git checkout with a posts/ folder, so a wrong path fails before anything is read or written.
+ */
+export async function resolveDataDir(envValue: string | undefined, engineRoot: string, cwd: string): Promise<string> {
+  const dir = envValue ? resolve(cwd, envValue) : resolve(engineRoot, "..", "linkedin-data");
+  if (!(await isDir(join(dir, ".git"))) || !(await isDir(join(dir, "posts")))) {
+    throw new Error(`${dir} is not the data repo (it needs a .git and a posts/ folder). Set DATA_DIR to your data repo, for example DATA_DIR=../linkedin-data.`);
+  }
+  return dir;
+}
+
+/** owner/name from a GitHub remote URL (https, ssh or scp-like), or null. */
+export function repoFromRemote(url: string): string | null {
+  const m = /github\.com[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url.trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+export type GithubAuth = { ok: true; token: string; repo: string } | { ok: false; reason: string };
+
+/** The user's own GitHub auth for the note issue: GITHUB_TOKEN or `gh auth token`, and GITHUB_REPOSITORY or the data repo's origin. */
+export function githubAuth(a: { env: NodeJS.ProcessEnv; exec: Exec; dataDir: string }): GithubAuth {
+  let token = a.env.GITHUB_TOKEN ?? "";
+  if (!token) {
+    try {
+      token = a.exec("gh", ["auth", "token"]);
+    } catch {
+      return { ok: false, reason: "no GITHUB_TOKEN and `gh auth token` failed (run `gh auth login`)" };
+    }
+  }
+  if (!token) return { ok: false, reason: "no GITHUB_TOKEN and `gh auth token` printed nothing" };
+  let repo = a.env.GITHUB_REPOSITORY ?? "";
+  if (!repo) {
+    try {
+      repo = repoFromRemote(a.exec("git", ["-C", a.dataDir, "remote", "get-url", "origin"])) ?? "";
+    } catch {
+      repo = "";
+    }
+  }
+  if (!repo) return { ok: false, reason: "the data repo has no GitHub origin remote; set GITHUB_REPOSITORY=<owner>/<repo>" };
+  return { ok: true, token, repo };
+}
+
+export interface LocalGit {
+  pullRebase(cwd: string): void;
+  /** Commits exactly `paths` (other staged or unstaged changes stay as they are) and pushes. */
+  commitAndPush(cwd: string, paths: string[], message: string): void;
+}
+
+/**
+ * Git with the user's own identity and credentials. Unlike src/git.ts (made for Actions) it never sets user.name or
+ * user.email. --autostash lets a pull run while the user has unrelated uncommitted changes.
+ */
+export function createLocalGit(exec: Exec = execFile): LocalGit {
+  const git = (cwd: string, ...args: string[]) => exec("git", ["-C", cwd, ...args]);
+  return {
+    pullRebase(cwd) {
+      git(cwd, "pull", "--rebase", "--autostash");
+    },
+    commitAndPush(cwd, paths, message) {
+      git(cwd, "add", "--", ...paths);
+      git(cwd, "commit", "-m", message, "--", ...paths);
+      git(cwd, "pull", "--rebase", "--autostash");
+      git(cwd, "push");
+    },
+  };
+}
+```
+
+- [ ] **Step 4: Run the tests**
+
+Run: `npx vitest run tests/analytics-local.test.ts && npm run typecheck && npm test`
+Expected: `Tests  8 passed (8)`; typecheck clean; full suite `224 passed`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/analytics/local.ts tests/analytics-local.test.ts
+git commit -m "analytics: local ingest helpers (data repo path, own gh auth, git with the user's identity)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task 9: Ingest and report flows, `npm run ingest` and `npm run report`
 
 **Files:**
 - Create: `src/analytics/run.ts`
@@ -2435,17 +2655,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Test: `tests/analytics-run.test.ts`
 
 **Interfaces:**
-- Consumes: `createExportSource`, `MetricsSource`, `PendingBatch` (Task 2); `loadMetrics`, `saveMetrics`, `mergeBatch`, `joinPosts` (Task 3); `postStats`, `baseline` (Task 5); `formatIngestNote`, `formatIngestFailures`, `buildMonthlyReport` (Task 7); `loadSettings`, `localDate`, `loadPosts`, `Notifier`, `commitAndPush`, `createGithubNotifier`, `createAskJson`, `requireEnv`, `plainLine`.
+- Consumes: `createExportSource`, `parseExport`, `MetricsSource`, `MetricsBatch` (Task 2); `loadMetrics`, `saveMetrics`, `mergeBatch`, `joinPosts`, `METRICS_PATH` (Task 3); `postStats`, `baseline` (Task 5); `formatIngestNote`, `buildMonthlyReport` (Task 7); `resolveDataDir`, `githubAuth`, `createLocalGit`, `execFile`, `LocalGit` (Task 8); `loadSettings`, `localDate`, `loadPosts`, `Notifier`, `createGithubNotifier`, `createAskJson`, `requireEnv`, `plainLine`.
 - Produces:
-  - `interface IngestDeps { source: MetricsSource; dataDir: string; now: Date; actor: string; owner: string; notifier: Notifier; git: { commitAndPush(cwd: string, paths: string[], message: string): string }; log: (line: string) => void }`
-  - `runIngest(d: IngestDeps): Promise<{ status: "skipped" | "no_files" | "done"; read: number; failed: number; changed: number }>`
+  - `interface IngestDeps { source: MetricsSource; dataDir: string; now: Date; git: LocalGit; notifier: Notifier | null; out: (line: string) => void }`
+  - `interface IngestResult { status: "failed" | "done"; read: number; changed: number; failures: { label: string; message: string }[]; issue: "opened" | "skipped" | "failed" | "none" }`, `runIngest(d: IngestDeps): Promise<IngestResult>`
   - `interface ReportDeps { askJson: AskJson; notifier: Notifier; dataDir: string; now: Date; anyDay: boolean; log: (line: string) => void }`
   - `runReport(d: ReportDeps): Promise<{ status: "skipped" | "opened"; sufficient: boolean; learnings: number }>`
   - `isFirstWeekOfMonth(today: string): boolean`
   - scripts `"ingest": "tsx src/ingest-main.ts"`, `"report": "tsx src/report-main.ts"`
-  - env read by `ingest-main.ts`: `DATA_DIR`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_ACTOR`, `GITHUB_REPOSITORY_OWNER` (the last three are set by Actions on every run). By `report-main.ts`: `DATA_DIR`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `REPORT_ANY_DAY` (`"true"` on a manual run), Claude auth.
+  - `ingest-main.ts` reads: file arguments (resolved against `INIT_CWD`, the folder where the user typed the command, since npm runs scripts from the engine folder), `DATA_DIR` (optional), `GITHUB_TOKEN` and `GITHUB_REPOSITORY` (optional). `report-main.ts` reads: `DATA_DIR`, `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, `REPORT_ANY_DAY` (`"true"` on a manual run), Claude auth.
 
-Ingest order (data safety): owner check → list inbox → for each file load + merge in memory; a file that throws is recorded as failed and left in place → if at least one file was read: write `metrics.json`, delete the read files, commit and push both in one commit (`git add --` stages the deletions), then open the closed note issue → if any file failed: one deduplicated failure issue → `exitCode = 1` in the entry point. If the push fails, the runner is thrown away and the repo is unchanged.
+Ingest order (data safety): parse every named file in memory → if any fails: return `failed` with the missing columns; nothing is pulled, written, committed or opened, and the entry point prints the failures and exits 1 → `pullRebase` → load `metrics.json`, merge → if any post got new numbers: save, commit and push only `analytics/metrics.json`; else commit nothing → print the note → open it as a closed issue when a notifier exists; a missing token or a failing issue call is reported and never fails the ingest, because the numbers are already pushed. The input files are never written to.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -2453,11 +2673,12 @@ Ingest order (data safety): owner check → list inbox → for each file load + 
 
 ```ts
 import { describe, it, expect, vi } from "vitest";
-import { mkdtemp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createExportSource } from "../src/analytics/export.js";
+import { parseExport } from "../src/analytics/export.js";
 import { isFirstWeekOfMonth, runIngest, runReport, type IngestDeps } from "../src/analytics/run.js";
+import type { MetricsSource } from "../src/analytics/source.js";
 import { METRICS_PATH } from "../src/analytics/store.js";
 import type { Notification } from "../src/notify.js";
 import { buildXlsx } from "./helpers/xlsx.js";
@@ -2485,95 +2706,94 @@ async function makeDataDir() {
       url: "https://www.linkedin.com/feed/update/urn:li:share:7000000000000000001/",
     }),
   );
-  await mkdir(join(dir, "analytics", "inbox"), { recursive: true });
-  await writeFile(join(dir, "analytics", "inbox", ".gitkeep"), "");
   return dir;
 }
 
-async function deps(dataDir: string, over: Partial<IngestDeps> = {}) {
-  const notes: Notification[] = [];
-  const d = {
-    source: createExportSource(dataDir),
-    dataDir,
-    now: NOW,
-    actor: "me",
-    owner: "me",
-    notifier: { notify: vi.fn(async (n: Notification) => void notes.push(n)) },
-    git: { commitAndPush: vi.fn((_cwd: string, _paths: string[], _message: string) => "sha") },
-    log: vi.fn((_line: string) => {}),
-    ...over,
-  } satisfies IngestDeps;
-  return { d, notes };
+/** A source of in-memory synthetic workbooks: no export file exists anywhere. */
+function fakeSource(files: Record<string, Uint8Array>): MetricsSource {
+  return {
+    pending: async (today) => Object.entries(files).map(([label, data]) => ({ label, load: async () => parseExport(data, label, today) })),
+  };
 }
 
+async function deps(dataDir: string, files: Record<string, Uint8Array>, over: Partial<IngestDeps> = {}) {
+  const notes: Notification[] = [];
+  const out: string[] = [];
+  const calls: string[] = [];
+  const d = {
+    source: fakeSource(files),
+    dataDir,
+    now: NOW,
+    git: {
+      pullRebase: vi.fn((_cwd: string) => void calls.push("pull")),
+      commitAndPush: vi.fn((_cwd: string, _paths: string[], _message: string) => void calls.push("commit")),
+    },
+    notifier: { notify: vi.fn(async (n: Notification) => void notes.push(n)) },
+    out: (line: string) => void out.push(line),
+    ...over,
+  } satisfies IngestDeps;
+  return { d, notes, out, calls };
+}
+
+const broken = () => buildXlsx([{ name: "EN SON GÖNDERİLER", rows: [["Gönderi URL’si", "Gönderi Yayınlanma Tarihi"]] }]);
+
 describe("runIngest", () => {
-  it("merges the export, deletes it, commits both and opens a closed note", async () => {
+  it("pulls, merges, commits only metrics.json, prints the note and opens it as a closed issue", async () => {
     const dir = await makeDataDir();
-    await writeFile(join(dir, "analytics", "inbox", FILE), trExport());
-    const { d, notes } = await deps(dir);
-    expect(await runIngest(d)).toEqual({ status: "done", read: 1, failed: 0, changed: 2 });
+    const { d, notes, out, calls } = await deps(dir, { [FILE]: trExport() });
+    expect(await runIngest(d)).toEqual({ status: "done", read: 1, changed: 2, failures: [], issue: "opened" });
 
     const metrics = JSON.parse(await readFile(join(dir, METRICS_PATH), "utf8"));
     expect(metrics.posts.map((p: any) => [p.postId, p.measurements[0].measuredOn])).toEqual([
       ["7000000000000000001", "2026-12-04"],
       ["7000000000000000002", "2026-12-04"],
     ]);
-    expect(await readdir(join(dir, "analytics", "inbox"))).toEqual([".gitkeep"]);
-    expect(d.git.commitAndPush).toHaveBeenCalledWith(dir, [METRICS_PATH, `analytics/inbox/${FILE}`], "analytics: ingest 1 export(s)");
+    expect(calls).toEqual(["pull", "commit"]);
+    expect(d.git.commitAndPush).toHaveBeenCalledWith(dir, [METRICS_PATH], "analytics: ingest 1 export(s)");
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ title: "[linkedin-agent] Analytics: export read (2026-12-04)", close: true });
     expect(notes[0].body).toContain("| Why mocks lie | 2026-11-02 | 1240 | 3.0% |");
     expect(notes[0].body).toContain("Posts not by the agent with new numbers: 1.");
-    expect(d.log).toHaveBeenCalledWith("ingest: done, 1 export(s) read, 0 failed, 2 post(s) with new numbers");
+    expect(out.join("\n")).toContain(notes[0].body);
+    expect(out[0]).toBe("Pushed analytics/metrics.json: 2 post(s) with new numbers.");
   });
 
-  it("counts nothing twice when the same export is uploaded again", async () => {
+  it("counts nothing twice and commits nothing when the same export is read again", async () => {
     const dir = await makeDataDir();
-    await writeFile(join(dir, "analytics", "inbox", FILE), trExport());
-    await runIngest((await deps(dir)).d);
+    await runIngest((await deps(dir, { [FILE]: trExport() })).d);
     const before = await readFile(join(dir, METRICS_PATH), "utf8");
-    await writeFile(join(dir, "analytics", "inbox", FILE), trExport());
-    const { d, notes } = await deps(dir);
+    const { d, notes, calls } = await deps(dir, { [FILE]: trExport() });
     expect((await runIngest(d)).changed).toBe(0);
     expect(await readFile(join(dir, METRICS_PATH), "utf8")).toBe(before);
+    expect(calls).toEqual(["pull"]);
     expect(notes[0].body).toContain("No new numbers: this export was already read.");
   });
 
-  it("leaves an unreadable export and metrics.json alone and opens an issue naming the missing columns", async () => {
+  it("on a parse failure names the missing columns and changes nothing: no pull, no metrics, no commit, no issue", async () => {
     const dir = await makeDataDir();
-    await writeFile(join(dir, "analytics", "inbox", "broken.xlsx"), buildXlsx([{ name: "EN SON GÖNDERİLER", rows: [["Gönderi URL’si", "Gönderi Yayınlanma Tarihi"]] }]));
-    const { d, notes } = await deps(dir);
-    expect(await runIngest(d)).toEqual({ status: "done", read: 0, failed: 1, changed: 0 });
-    expect(await readdir(join(dir, "analytics", "inbox"))).toContain("broken.xlsx");
+    const { d, notes, calls } = await deps(dir, { [FILE]: trExport(), "broken.xlsx": broken() });
+    const r = await runIngest(d);
+    expect(r).toMatchObject({ status: "failed", read: 0, changed: 0, issue: "none" });
+    expect(r.failures).toEqual([{ label: "broken.xlsx", message: expect.stringContaining("Missing: Impressions (Gösterim sayısı)") }]);
     await expect(readFile(join(dir, METRICS_PATH), "utf8")).rejects.toThrow();
-    expect(d.git.commitAndPush).not.toHaveBeenCalled();
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatchObject({ title: "[linkedin-agent] Analytics: an export could not be read", dedupe: true });
-    expect(notes[0].body).toContain("Missing: Impressions (Gösterim sayısı)");
+    expect(calls).toEqual([]);
+    expect(notes).toEqual([]);
   });
 
-  it("reads the good export and keeps the bad one when both are uploaded", async () => {
+  it("prints the note and skips the issue when there is no GitHub token", async () => {
     const dir = await makeDataDir();
-    await writeFile(join(dir, "analytics", "inbox", FILE), trExport());
-    await writeFile(join(dir, "analytics", "inbox", "broken.xlsx"), "not a zip");
-    const { d, notes } = await deps(dir);
-    expect(await runIngest(d)).toMatchObject({ read: 1, failed: 1 });
-    expect((await readdir(join(dir, "analytics", "inbox"))).sort()).toEqual([".gitkeep", "broken.xlsx"]);
-    expect(notes.map((n) => n.title)).toEqual(["[linkedin-agent] Analytics: export read (2026-12-04)", "[linkedin-agent] Analytics: an export could not be read"]);
+    const { d, out } = await deps(dir, { [FILE]: trExport() }, { notifier: null });
+    expect(await runIngest(d)).toMatchObject({ status: "done", issue: "skipped" });
+    expect(out.join("\n")).toContain("[linkedin-agent] Analytics: export read (2026-12-04)");
+    expect(out.at(-1)).toBe("No GitHub token, so the note issue was skipped. The numbers are pushed.");
   });
 
-  it("does nothing for a push by someone other than the owner, or with an empty inbox", async () => {
+  it("does not fail the ingest when the issue cannot be opened", async () => {
     const dir = await makeDataDir();
-    await writeFile(join(dir, "analytics", "inbox", FILE), trExport());
-    const other = await deps(dir, { actor: "someone-else" });
-    expect((await runIngest(other.d)).status).toBe("skipped");
-    expect(await readdir(join(dir, "analytics", "inbox"))).toContain(FILE);
-    expect(other.notes).toEqual([]);
-
-    const empty = await makeDataDir();
-    const e = await deps(empty);
-    expect((await runIngest(e.d)).status).toBe("no_files");
-    expect(e.d.git.commitAndPush).not.toHaveBeenCalled();
+    const notifier = { notify: vi.fn(async () => { throw new Error("401"); }) };
+    const { d, out } = await deps(dir, { [FILE]: trExport() }, { notifier });
+    expect(await runIngest(d)).toMatchObject({ status: "done", issue: "failed" });
+    expect(out.at(-1)).toBe("The note issue could not be opened (401). The numbers are pushed.");
   });
 });
 
@@ -2617,6 +2837,8 @@ describe("runReport", () => {
 });
 ```
 
+The ingest tests use an in-memory source of synthetic workbooks and fake git and notifier: no export file and no git repo is involved.
+
 - [ ] **Step 2: Run it to make sure it fails**
 
 Run: `npx vitest run tests/analytics-run.test.ts`
@@ -2632,85 +2854,90 @@ import { localDate } from "../config.js";
 import type { Notifier } from "../notify.js";
 import { loadPosts } from "../posts.js";
 import { loadSettings } from "../settings.js";
-import { buildMonthlyReport, formatIngestFailures, formatIngestNote } from "./report.js";
-import type { MetricsSource, PendingBatch } from "./source.js";
+import type { LocalGit } from "./local.js";
+import { buildMonthlyReport, formatIngestNote } from "./report.js";
+import type { MetricsBatch, MetricsSource } from "./source.js";
 import { baseline, postStats } from "./stats.js";
-import { joinPosts, loadMetrics, mergeBatch, saveMetrics } from "./store.js";
+import { joinPosts, loadMetrics, mergeBatch, METRICS_PATH, saveMetrics } from "./store.js";
 
 export interface IngestDeps {
   source: MetricsSource;
   dataDir: string;
   now: Date;
-  /** The login that pushed (GITHUB_ACTOR). */
-  actor: string;
-  /** The repository owner's login (GITHUB_REPOSITORY_OWNER). */
-  owner: string;
-  notifier: Notifier;
-  git: { commitAndPush(cwd: string, paths: string[], message: string): string };
-  log: (line: string) => void;
+  git: LocalGit;
+  /** Opens the note issue with the user's own GitHub auth; null when no token is available. */
+  notifier: Notifier | null;
+  /** The user's terminal. */
+  out: (line: string) => void;
 }
 
-export type IngestStatus = "skipped" | "no_files" | "done";
-
 export interface IngestResult {
-  status: IngestStatus;
+  status: "failed" | "done";
   read: number;
-  failed: number;
   changed: number;
+  failures: { label: string; message: string }[];
+  issue: "opened" | "skipped" | "failed" | "none";
 }
 
 /**
- * `npm run ingest`: reads every export in the inbox, merges it into analytics/metrics.json, deletes each export that was
- * read and commits both in one commit. An export that cannot be read stays in the inbox and adds nothing. Logs counts only.
+ * `npm run ingest -- <file.xlsx> ...` on the user's computer. Every file is parsed first; if any fails, nothing is
+ * pulled, written, committed or opened. Otherwise the numbers are merged into analytics/metrics.json, which alone is
+ * committed and pushed, and the note is printed and opened as a closed issue. The export files are never copied,
+ * moved or deleted, so they never reach GitHub.
  */
 export async function runIngest(d: IngestDeps): Promise<IngestResult> {
-  const done = (status: IngestStatus, read = 0, failed = 0, changed = 0): IngestResult => {
-    d.log(`ingest: ${status}, ${read} export(s) read, ${failed} failed, ${changed} post(s) with new numbers`);
-    return { status, read, failed, changed };
-  };
-  if (d.actor !== d.owner) return done("skipped");
-
   const settings = await loadSettings(d.dataDir);
   const today = localDate(d.now, settings.timezone);
-  const pending = await d.source.pending(today);
-  if (!pending.length) return done("no_files");
 
-  let metrics = await loadMetrics(d.dataDir);
-  const changed = new Set<string>();
-  const read: PendingBatch[] = [];
-  const measuredOn: string[] = [];
-  const failures: { label: string; message: string }[] = [];
-  let skippedRows = 0;
-  for (const p of pending) {
+  const batches: MetricsBatch[] = [];
+  const failures: IngestResult["failures"] = [];
+  for (const p of await d.source.pending(today)) {
     try {
-      const batch = await p.load();
-      const merged = mergeBatch(metrics, batch);
-      metrics = merged.metrics;
-      for (const id of merged.changed) changed.add(id);
-      measuredOn.push(batch.measuredOn);
-      skippedRows += batch.skippedRows;
-      read.push(p);
+      batches.push(await p.load());
     } catch (err) {
       failures.push({ label: p.label, message: (err as Error).message });
     }
   }
+  if (failures.length) return { status: "failed", read: 0, changed: 0, failures, issue: "none" };
 
-  if (read.length) {
-    const paths = [await saveMetrics(d.dataDir, metrics)];
-    for (const p of read) paths.push(...(await p.consume()));
-    d.git.commitAndPush(d.dataDir, paths, `analytics: ingest ${read.length} export(s)`);
-
-    const joined = joinPosts(metrics, await loadPosts(d.dataDir));
-    const note = formatIngestNote({
-      measuredOn,
-      changed: postStats(joined.filter((j) => changed.has(j.metric.postId)), "latest"),
-      base: baseline(postStats(joined), today),
-      skippedRows,
-    });
-    await d.notifier.notify({ ...note, close: true });
+  d.git.pullRebase(d.dataDir);
+  let metrics = await loadMetrics(d.dataDir);
+  const changed = new Set<string>();
+  for (const batch of batches) {
+    const merged = mergeBatch(metrics, batch);
+    metrics = merged.metrics;
+    for (const id of merged.changed) changed.add(id);
   }
-  if (failures.length) await d.notifier.notify({ ...formatIngestFailures(failures), dedupe: true });
-  return done("done", read.length, failures.length, changed.size);
+  if (changed.size) {
+    await saveMetrics(d.dataDir, metrics);
+    d.git.commitAndPush(d.dataDir, [METRICS_PATH], `analytics: ingest ${batches.length} export(s)`);
+    d.out(`Pushed ${METRICS_PATH}: ${changed.size} post(s) with new numbers.`);
+  } else {
+    d.out(`No new numbers; ${METRICS_PATH} is unchanged and nothing was committed.`);
+  }
+
+  const joined = joinPosts(metrics, await loadPosts(d.dataDir));
+  const note = formatIngestNote({
+    measuredOn: batches.map((b) => b.measuredOn),
+    changed: postStats(joined.filter((j) => changed.has(j.metric.postId)), "latest"),
+    base: baseline(postStats(joined), today),
+    skippedRows: batches.reduce((n, b) => n + b.skippedRows, 0),
+  });
+  d.out(`\n${note.title}\n\n${note.body}`);
+
+  let issue: IngestResult["issue"] = "skipped";
+  if (!d.notifier) {
+    d.out("No GitHub token, so the note issue was skipped. The numbers are pushed.");
+  } else {
+    try {
+      await d.notifier.notify({ ...note, close: true });
+      issue = "opened";
+    } catch (err) {
+      issue = "failed";
+      d.out(`The note issue could not be opened (${(err as Error).message}). The numbers are pushed.`);
+    }
+  }
+  return { status: "done", read: batches.length, changed: changed.size, failures: [], issue };
 }
 
 export interface ReportDeps {
@@ -2755,44 +2982,41 @@ export async function runReport(d: ReportDeps): Promise<ReportResult> {
 `src/ingest-main.ts`:
 
 ```ts
-import { appendFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createExportSource } from "./analytics/export.js";
+import { createLocalGit, execFile, githubAuth, resolveDataDir } from "./analytics/local.js";
 import { runIngest } from "./analytics/run.js";
-import { requireEnv } from "./config.js";
-import { plainLine } from "./engage/issue.js";
-import { commitAndPush } from "./git.js";
 import { createGithubNotifier } from "./notify.js";
 
-const repo = requireEnv("GITHUB_REPOSITORY");
-const notifier = createGithubNotifier({ token: requireEnv("GITHUB_TOKEN"), repo });
+// Runs on the user's computer, never in Actions: the export holds follower demographics and must not reach GitHub.
+const files = process.argv.slice(2);
+if (!files.length) {
+  console.error("Usage: npm run ingest -- <export.xlsx> [more.xlsx ...]");
+  process.exit(1);
+}
 
-// Only counts reach the Actions log and step summary: never numbers or names from the export.
+// npm runs scripts from the engine folder; INIT_CWD is where the user typed the command.
+const cwd = process.env.INIT_CWD ?? process.cwd();
 try {
-  const dataDir = requireEnv("DATA_DIR");
+  const dataDir = await resolveDataDir(process.env.DATA_DIR, fileURLToPath(new URL("..", import.meta.url)), cwd);
+  const auth = githubAuth({ env: process.env, exec: execFile, dataDir });
+  if (!auth.ok) console.log(`The note issue will be skipped: ${auth.reason}.`);
   const r = await runIngest({
-    source: createExportSource(dataDir),
+    source: createExportSource(files.map((f) => resolve(cwd, f))),
     dataDir,
     now: new Date(),
-    actor: requireEnv("GITHUB_ACTOR"),
-    owner: requireEnv("GITHUB_REPOSITORY_OWNER"),
-    notifier,
-    git: { commitAndPush },
-    log: (line) => console.log(line),
+    git: createLocalGit(),
+    notifier: auth.ok ? createGithubNotifier({ token: auth.token, repo: auth.repo }) : null,
+    out: (line) => console.log(line),
   });
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, `## LinkedIn analytics: ingest ${r.status}\nExports read: ${r.read}, failed: ${r.failed}, posts with new numbers: ${r.changed}\n`);
-  }
-  if (r.failed) {
-    console.error(`::error::${r.failed} export(s) could not be read; see the issue.`);
+  if (r.status === "failed") {
+    for (const f of r.failures) console.error(`${f.label}: ${f.message}`);
+    console.error("Nothing was changed: analytics/metrics.json was not touched and no issue was opened.");
     process.exitCode = 1;
   }
 } catch (err) {
-  const message = err instanceof Error ? err.message : String(err);
-  console.error(`::error::${message}`);
-  const runUrl = process.env.GITHUB_RUN_ID ? `\n\nRun: ${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}` : "";
-  await notifier
-    .notify({ title: "[linkedin-agent] Analytics ingest failed", body: `${plainLine(message).slice(0, 500)}${runUrl}`, dedupe: true })
-    .catch((e) => console.error(`Notification failed: ${(e as Error).message}`));
+  console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;
 }
 ```
@@ -2843,62 +3067,66 @@ In `package.json` `scripts`, after `"cleanup": "tsx src/cleanup-main.ts",` add:
 - [ ] **Step 5: Run the tests**
 
 Run: `npx vitest run tests/analytics-run.test.ts && npm run typecheck && npm test`
-Expected: `Tests  8 passed (8)`; typecheck clean; full suite `225 passed`.
+Expected: `Tests  8 passed (8)`; typecheck clean; full suite `232 passed`.
 
-- [ ] **Step 6: Smoke-check the entry points fail cleanly without env**
+- [ ] **Step 6: Smoke-check the entry points fail cleanly**
 
-Run: `env -u GITHUB_REPOSITORY npm run ingest; echo "exit $?"` and `env -u GITHUB_REPOSITORY npm run report; echo "exit $?"`
-Expected: each prints `Missing required environment variable GITHUB_REPOSITORY` and a non-zero exit. No network call, no file written.
+```bash
+npm run ingest; echo "exit $?"
+DATA_DIR=/nonexistent npm run ingest -- x.xlsx; echo "exit $?"
+env -u GITHUB_REPOSITORY npm run report; echo "exit $?"
+```
+
+Expected: `Usage: npm run ingest -- <export.xlsx> [more.xlsx ...]` and exit 1; `Error: /nonexistent is not the data repo ...` and exit 1; `Missing required environment variable GITHUB_REPOSITORY` and a non-zero exit. No network call, no file written.
 
 - [ ] **Step 7: Commit**
 
 ```bash
 git add src/analytics/run.ts src/ingest-main.ts src/report-main.ts package.json tests/analytics-run.test.ts
-git commit -m "analytics: npm run ingest (owner-only, delete export on success, commit metrics) and npm run report (first Monday)
+git commit -m "analytics: local npm run ingest (export stays on the computer, commits only metrics.json) and npm run report (first Monday)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
 
-### Task 9: Data-repo template and docs
+### Task 10: Data-repo template and docs
 
 **Files:**
-- Create: `template/analytics/inbox/.gitkeep` (empty)
-- Create: `template/.github/workflows/analytics-ingest.yml`
 - Create: `template/.github/workflows/analytics-report.yml`
 - Modify: `template/.github/workflows/post.yml`, `engage.yml`, `engage-weekly.yml` (`'v0.4.1'` → `'v0.5.0'`, all occurrences)
 - Modify: `README.md`, `SETUP.md`
 - Test: `tests/template.test.ts`, `tests/init.test.ts`
 
 **Interfaces:**
-- Consumes: `npm run ingest`, `npm run report`, `REPORT_ANY_DAY` (Task 8).
-- Produces: workflow names `linkedin-analytics-ingest` and `linkedin-analytics-report` (used in SETUP and Task 10).
+- Consumes: `npm run report`, `REPORT_ANY_DAY` (Task 9).
+- Produces: workflow name `linkedin-analytics-report` (used in SETUP and Task 11). No ingest workflow and no `analytics/` folder in the template.
 
 - [ ] **Step 1: Write the failing tests**
 
-In `tests/template.test.ts`, replace the test `it("pins every workflow to engine v0.4.1", ...)` with:
+In `tests/template.test.ts`, change the import to:
+
+```ts
+import { readdir, readFile } from "node:fs/promises";
+```
+
+and replace the test `it("pins every workflow to engine v0.4.1", ...)` with:
 
 ```ts
   it("pins every workflow to engine v0.5.0", async () => {
-    for (const wf of ["post.yml", "engage.yml", "engage-weekly.yml", "analytics-ingest.yml", "analytics-report.yml"]) {
+    for (const wf of ["post.yml", "engage.yml", "engage-weekly.yml", "analytics-report.yml"]) {
       const text = await read(`.github/workflows/${wf}`);
       expect(text, wf).toContain("ref: ${{ vars.ENGINE_REF || 'v0.5.0' }}");
       expect(text, wf).not.toMatch(/ENGINE_REF \|\| 'v0\.4/);
     }
   });
 
-  it("runs analytics ingest only on owner pushes to analytics/inbox, with write access and no LinkedIn or Claude secrets", async () => {
-    const ingest = await read(".github/workflows/analytics-ingest.yml");
-    expect(ingest).toContain('  push:\n    branches: [main]\n    paths:\n      - "analytics/inbox/**"\n');
-    expect(ingest).not.toContain("schedule:");
-    expect(ingest).not.toContain("workflow_dispatch:");
-    expect(ingest).toContain("permissions:\n  contents: write\n  issues: write\n");
-    expect(ingest).toContain("if: github.actor == github.repository_owner");
-    expect(ingest).toContain("npm run ingest");
-    expect(ingest).not.toContain("LINKEDIN_");
-    expect(ingest).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
-    expect(ingest).not.toContain("ENABLE_SCHEDULE");
+  it("ships no ingest workflow and no upload folder: the export never reaches GitHub", async () => {
+    await expect(read(".github/workflows/analytics-ingest.yml")).rejects.toThrow("ENOENT");
+    await expect(readdir(join(process.cwd(), "template", "analytics"))).rejects.toThrow("ENOENT");
+    for (const wf of await readdir(join(process.cwd(), "template", ".github", "workflows"))) {
+      expect(await read(`.github/workflows/${wf}`), wf).not.toContain("npm run ingest");
+    }
   });
 
   it("runs the analytics report every Monday behind ENABLE_SCHEDULE, read-only, and always on a manual run", async () => {
@@ -2917,72 +3145,22 @@ In `tests/template.test.ts`, replace the test `it("pins every workflow to engine
 In `tests/init.test.ts`, in the list of expected paths, after `".github/workflows/engage-weekly.yml",` add:
 
 ```ts
-      ".github/workflows/analytics-ingest.yml",
       ".github/workflows/analytics-report.yml",
-      "analytics/inbox/.gitkeep",
 ```
 
 - [ ] **Step 2: Run them to make sure they fail**
 
 Run: `npx vitest run tests/template.test.ts tests/init.test.ts`
-Expected: FAIL: `ENOENT ... analytics-ingest.yml`, and the old workflows still say `v0.4.1`.
+Expected: FAIL: `ENOENT ... analytics-report.yml`, and the old workflows still say `v0.4.1`.
 
-- [ ] **Step 3: Create the template files**
+- [ ] **Step 3: Create the workflow and bump the pins**
 
 ```bash
-mkdir -p template/analytics/inbox && : > template/analytics/inbox/.gitkeep
 sed -i '' "s/vars.ENGINE_REF || 'v0.4.1'/vars.ENGINE_REF || 'v0.5.0'/" template/.github/workflows/post.yml template/.github/workflows/engage.yml template/.github/workflows/engage-weekly.yml
 grep -rn "ENGINE_REF ||" template/.github/workflows/
 ```
 
-(On Linux use `sed -i` without `''`.) Expected: four lines, all `'v0.5.0'` (engage-weekly has two jobs).
-
-`template/.github/workflows/analytics-ingest.yml`:
-
-```yaml
-name: linkedin-analytics-ingest
-on:
-  push:
-    branches: [main]
-    paths:
-      - "analytics/inbox/**"
-permissions:
-  contents: write
-  issues: write
-concurrency:
-  group: linkedin-analytics-ingest
-  cancel-in-progress: false
-jobs:
-  ingest:
-    # Only pushes by the repo owner. The engine checks this again. The bot's own commit (which deletes the export)
-    # uses the workflow token, and pushes made with it never start a workflow.
-    if: github.actor == github.repository_owner
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: data
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.ENGINE_REPO || 'mcozcn/linkedin-agent' }}
-          ref: ${{ vars.ENGINE_REF || 'v0.5.0' }}
-          path: engine
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: engine/.nvmrc
-          cache: npm
-          cache-dependency-path: engine/package-lock.json
-      - run: npm ci
-        working-directory: engine
-      # Logs show only counts; the numbers go to analytics/metrics.json and the note issue.
-      - run: npm run ingest
-        working-directory: engine
-        env:
-          DATA_DIR: ${{ github.workspace }}/data
-          GITHUB_TOKEN: ${{ github.token }}
-```
+(On Linux use `sed -i` without `''`.) Expected after the next file exists: five lines, all `'v0.5.0'` (engage-weekly has two jobs).
 
 `template/.github/workflows/analytics-report.yml`:
 
@@ -3034,25 +3212,23 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
-Why no `workflow_dispatch` on ingest: it reads only what an owner push put in the inbox; re-pushing the file (or any change under `analytics/inbox/`) re-runs it.
-
 - [ ] **Step 4: Run the tests**
 
 Run: `npx vitest run tests/template.test.ts tests/init.test.ts && npm run typecheck && npm test`
-Expected: template `7 passed`, init `4 passed`; typecheck clean; full suite `227 passed`.
+Expected: template `7 passed`, init `4 passed`; typecheck clean; full suite `234 passed`.
 
 - [ ] **Step 5: Update `README.md`**
 
-After the paragraph that starts `Engagement uses the same data repo.` add a new paragraph:
+After the sentence `Every Monday an issue suggests topics, articles worth a comment and reminders from your watchlist.` (end of the paragraph that starts `Engagement uses the same data repo.`) add a new paragraph:
 
 ```markdown
-Analytics also lives in the data repo. LinkedIn only gives post statistics through an API product it approves case by case, so you export them from LinkedIn's analytics page and upload the Excel file to `analytics/inbox/`. A workflow keeps only the per-post numbers in `analytics/metrics.json`, deletes the file and opens a short note. On the first Monday of each month a report compares topics, sources, languages and weekdays against the last 8 weeks. The code computes every number; Claude only writes up to 5 learnings, and a learning with a number the code did not produce is dropped. Topic selection gets a short hint from groups that clearly did better or worse, as a hint, not a rule.
+Analytics works from your computer. LinkedIn only gives post statistics through an API product it approves case by case, so you export them from LinkedIn's analytics page and run `npm run ingest -- <file.xlsx>` in the engine folder. The command reads the file, adds only the per-post numbers to `analytics/metrics.json` in your data repo, commits and pushes that one file, and opens a short note issue. The Excel file never leaves your computer. On the first Monday of each month a workflow opens a report that compares topics, sources, languages and weekdays against the last 8 weeks. The code computes every number; Claude only writes up to 5 learnings, and a learning with a number the code did not produce is dropped. Topic selection gets a short hint from groups that clearly did better or worse, as a hint, not a rule.
 ```
 
 In `## Safety`, before the bullet that starts `- Engagement drafts run only on issues you opened`, add:
 
 ```markdown
-- The analytics export holds follower demographics, so the workflow deletes it right after reading and keeps only per-post counts. It runs only on your own pushes and gets no LinkedIn token. Posting days and the language order never change on their own: the report only suggests.
+- The analytics export holds follower demographics, so it is never uploaded: it is read on your computer and only per-post counts go to the data repo. The monthly report workflow gets no LinkedIn token and can only read the repo. Posting days and the language order never change on their own: the report only suggests.
 ```
 
 - [ ] **Step 6: Update `SETUP.md`**
@@ -3065,45 +3241,50 @@ In step 11 change the first line to:
 11. Turn on the schedule (posts, the Monday engage list and the monthly analytics report). Set the variable to `false` to stop everything:
 ```
 
-Append at the end of the file:
+Append at the end of the file (the outer fence here has four backticks because the text contains a code block):
 
-```markdown
-15. Analytics. LinkedIn does not give the agent post statistics, so you export them.
+````markdown
+15. Analytics. LinkedIn does not give the agent post statistics, so you export them and read them in on your computer. The export also holds follower demographics, so it is never uploaded anywhere.
 
-    - Export: on LinkedIn, open your profile, then **Analytics** (Turkish UI: **Analiz**), open the post impressions / content view, pick a date range that covers the posts you want (for example the past 365 days) and choose **Export** (**Dışa aktar**). You get a file like `AggregateAnalytics_<Name>_<start>_<end>.xlsx`.
-    - Upload: in the data repo on github.com, open `analytics/inbox/`, choose **Add file > Upload files**, add the Excel file and commit to `main`. From the phone, use github.com in the browser.
-    - A workflow reads the file, adds the per-post numbers to `analytics/metrics.json`, deletes the Excel file in the same commit and opens a short note issue: impressions and engagement rate per post against the 8-week average, with posts younger than 7 days marked `henüz erken`. Uploading the same export twice changes nothing. The workflow runs only for pushes by you.
-    - If the file cannot be read (for example LinkedIn changed the format), an issue names the missing columns; the file stays in `analytics/inbox/` and nothing else changes. Delete it there yourself once you no longer need it.
+    - Export, on a computer: on LinkedIn, open your profile, then **Analytics** (Turkish UI: **Analiz**), open the post impressions / content view, pick a date range that covers the posts you want (for example the past 365 days) and choose **Export** (**Dışa aktar**). You get a file like `AggregateAnalytics_<Name>_<start>_<end>.xlsx` in your downloads.
+    - Read it in, from the engine folder (needs `gh auth login` once, or a `GITHUB_TOKEN`):
+
+      ```bash
+      npm run ingest -- ~/Downloads/AggregateAnalytics_<Name>_<start>_<end>.xlsx
+      ```
+
+      The data repo is `../linkedin-data` next to the engine; set `DATA_DIR=/path/to/linkedin-data` if yours is elsewhere. The command pulls the data repo, adds the per-post numbers to `analytics/metrics.json`, commits and pushes only that file, prints a short note and opens it as a closed issue: impressions and engagement rate per post against the 8-week average, with posts younger than 7 days marked `henüz erken`. Reading the same export twice changes nothing. Without GitHub auth the note is only printed.
+    - The command never copies, moves or deletes the Excel file. Delete it yourself when you no longer need it, and never put it in the data repo.
+    - If the file cannot be read (for example LinkedIn changed the format), the command prints the missing columns, exits with an error and changes nothing.
     - On the first Monday of each month at 09:00 Istanbul time (once `ENABLE_SCHEDULE` is `true`) a report issue covers the previous month. Run it any time with `gh workflow run linkedin-analytics-report --repo <you>/linkedin-data`. With too little data it says `Öneri için veri yetersiz` and shows only the tables.
-    - The Excel export also contains follower demographics. Never commit it anywhere else; the workflow deletes it from the data repo after reading. Git history still has it, which only you can see in a private repo.
 
-    Data repos created before v0.5.0: copy `template/.github/workflows/analytics-ingest.yml`, `template/.github/workflows/analytics-report.yml` and `template/analytics/inbox/.gitkeep` from the engine to the same paths, and change the `ENGINE_REF` default in `post.yml`, `engage.yml` and `engage-weekly.yml` to `v0.5.0`.
-```
+    Data repos created before v0.5.0: copy `template/.github/workflows/analytics-report.yml` from the engine to the same path, and change the `ENGINE_REF` default in `post.yml`, `engage.yml` and `engage-weekly.yml` to `v0.5.0`.
+````
 
-- [ ] **Step 7: Check docs for private data, then commit**
+- [ ] **Step 7: Check for private data, then commit**
 
-Run: `git diff HEAD~8 -- README.md SETUP.md template/ src/ tests/ | grep -nE "[0-9]{15,}" | grep -v "7000000000000000" || echo clean`
+Run: `git diff HEAD~9 -- README.md SETUP.md template/ src/ tests/ | grep -nE "[0-9]{15,}" | grep -v "7000000000000000" || echo clean`
 Expected: `clean` (the only long ids anywhere in the change are the made-up `7000000000000000NNN` ones). Also read the diff of `README.md` and `SETUP.md` once for private names; only generic examples may appear.
 
 ```bash
-git add template/analytics/inbox/.gitkeep template/.github/workflows/analytics-ingest.yml template/.github/workflows/analytics-report.yml template/.github/workflows/post.yml template/.github/workflows/engage.yml template/.github/workflows/engage-weekly.yml tests/template.test.ts tests/init.test.ts README.md SETUP.md
-git commit -m "template: analytics inbox, ingest and monthly report workflows; all workflows on engine v0.5.0; docs
+git add template/.github/workflows/analytics-report.yml template/.github/workflows/post.yml template/.github/workflows/engage.yml template/.github/workflows/engage-weekly.yml tests/template.test.ts tests/init.test.ts README.md SETUP.md
+git commit -m "template: monthly analytics report workflow, all workflows on engine v0.5.0; docs for the local ingest
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
 
-### Task 10: Release v0.5.0 and install into the user's data repo
+### Task 11: Release v0.5.0 and install into the user's data repo
 
-> **STOP: every step after Step 1 changes GitHub or the user's private repo. Ask the user before each step and run it only after an explicit yes for that step. Do not run any of it as part of executing Tasks 1–9.**
+> **STOP: every step after Step 1 changes GitHub or the user's private repo. Ask the user before each step and run it only after an explicit yes for that step. Do not run any of it as part of executing Tasks 1–10.**
 
 **Files:**
 - Engine: tag `v0.5.0`
-- Data repo `~/Documents/linkedin-data`: create `.github/workflows/analytics-ingest.yml`, `.github/workflows/analytics-report.yml`, `analytics/inbox/.gitkeep`; modify `.github/workflows/post.yml`, `.github/workflows/engage.yml`, `.github/workflows/engage-weekly.yml`
+- Data repo `~/Documents/linkedin-data`: create `.github/workflows/analytics-report.yml`; modify `.github/workflows/post.yml`, `.github/workflows/engage.yml`, `.github/workflows/engage-weekly.yml`
 
 **Interfaces:**
-- Consumes: everything from Tasks 1–9.
+- Consumes: everything from Tasks 1–10.
 
 - [ ] **Step 1: Final local check (no approval needed)**
 
@@ -3114,45 +3295,42 @@ npm run typecheck && npm test
 git log --oneline -12
 ```
 
-Expected: clean working tree; `Tests  227 passed (227)`; the nine commits of Tasks 1–9 on top of `docs: phase 4 spec approved`.
+Expected: clean working tree; `Tests  234 passed (234)`; the ten commits of Tasks 1–10 on top of the plan commit.
 
 - [ ] **Step 2 (needs the user's yes): Push the engine and tag v0.5.0**
 
 ```bash
 cd ~/Documents/linkedin-agent
 git push origin main
-git tag -a v0.5.0 -m "v0.5.0: analytics (export ingest, monthly report, topic tags, selection hint)"
+git tag -a v0.5.0 -m "v0.5.0: analytics (local export ingest, monthly report, topic tags, selection hint)"
 git push origin v0.5.0
 gh run list --limit 2
 ```
 
 Expected: both CI runs (main and v0.5.0) finish green.
 
-- [ ] **Step 3 (needs the user's yes): Install the files into the data repo and push**
+- [ ] **Step 3 (needs the user's yes): Install the report workflow into the data repo and push**
 
 ```bash
 cd ~/Documents/linkedin-data
 git pull
-mkdir -p analytics/inbox
-cp ~/Documents/linkedin-agent/template/.github/workflows/analytics-ingest.yml .github/workflows/analytics-ingest.yml
 cp ~/Documents/linkedin-agent/template/.github/workflows/analytics-report.yml .github/workflows/analytics-report.yml
-[ -f analytics/inbox/.gitkeep ] || : > analytics/inbox/.gitkeep
 sed -i '' "s/vars.ENGINE_REF || 'v0.4.1'/vars.ENGINE_REF || 'v0.5.0'/" .github/workflows/post.yml .github/workflows/engage.yml .github/workflows/engage-weekly.yml
 grep -rn "ENGINE_REF ||" .github/workflows/
 gh variable list --repo mcozcn/linkedin-data
-git add .github/workflows/analytics-ingest.yml .github/workflows/analytics-report.yml analytics/inbox/.gitkeep .github/workflows/post.yml .github/workflows/engage.yml .github/workflows/engage-weekly.yml
-git commit -m "analytics: add ingest and monthly report workflows and the inbox; engine v0.5.0
+git add .github/workflows/analytics-report.yml .github/workflows/post.yml .github/workflows/engage.yml .github/workflows/engage-weekly.yml
+git commit -m "analytics: add the monthly report workflow; engine v0.5.0
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 git push
 ```
 
-Expected: `grep` shows `vars.ENGINE_REF || 'v0.5.0'` six times (post, engage, engage-weekly ×2, analytics-ingest, analytics-report) and no `v0.4`. If `gh variable list` shows an `ENGINE_REF` variable, it overrides these defaults: tell the user and, with their yes, set it to `v0.5.0` (`gh variable set ENGINE_REF --body v0.5.0 --repo mcozcn/linkedin-data`). `git status` is clean and in sync with `origin/main`. The push touches no file under `analytics/inbox/` except `.gitkeep`; if the ingest workflow starts, it logs `ingest: no_files` (the `.gitkeep` is not an export).
+Expected: `grep` shows `vars.ENGINE_REF || 'v0.5.0'` five times (post, engage, engage-weekly ×2, analytics-report) and no `v0.4`. If `gh variable list` shows an `ENGINE_REF` variable, it overrides these defaults: tell the user and, with their yes, set it to `v0.5.0` (`gh variable set ENGINE_REF --body v0.5.0 --repo mcozcn/linkedin-data`). `git status` is clean and in sync with `origin/main`. No `.xlsx` and no `analytics/inbox/` exist in the data repo.
 
-### Acceptance (with the user, after Task 10)
+### Acceptance (with the user, after Task 11)
 
-1. The user exports analytics from LinkedIn and uploads the `.xlsx` to `analytics/inbox/` on github.com. Check: the `linkedin-analytics-ingest` run log shows only `ingest: done, 1 export(s) read, 0 failed, N post(s) with new numbers`; a closed issue `[linkedin-agent] Analytics: export read (<date>)` lists the agent's posts; `analytics/metrics.json` exists; the `.xlsx` is gone from `analytics/inbox/` in the same bot commit. If instead an "export could not be read" issue opens, the English/Turkish alias table needs the real header names: copy the column names (not values) from the issue into `ALIASES` in `src/analytics/export.ts` in a follow-up release.
-2. The user uploads the same export again: the note says `No new numbers: this export was already read.` and `metrics.json` is unchanged.
+1. The user exports analytics from LinkedIn on the computer and runs, from the engine folder, `npm run ingest -- ~/Downloads/<export>.xlsx`. Check: the terminal shows `Pushed analytics/metrics.json: N post(s) with new numbers.` and the note; a closed issue `[linkedin-agent] Analytics: export read (<date>)` lists the agent's posts; the new data-repo commit changes only `analytics/metrics.json`; `git -C ~/Documents/linkedin-data log --all --name-only | grep -i xlsx` prints nothing; the export is still in Downloads. If the command instead prints missing columns, the English/Turkish alias table needs the real header names: copy the column names (not values) into `ALIASES` in `src/analytics/export.ts` in a follow-up release.
+2. The user runs the same command again: it prints `No new numbers; analytics/metrics.json is unchanged and nothing was committed.` and the note says `No new numbers: this export was already read.`
 3. The user runs `gh workflow run linkedin-analytics-report --repo mcozcn/linkedin-data` once. With little data the issue says `Öneri için veri yetersiz` and shows only the tables.
 
 ---
@@ -3169,13 +3347,14 @@ Expected: `grep` shows `vars.ENGINE_REF || 'v0.5.0'` six times (post, engage, en
 | First measurement ≥ 7 days after publishing; younger = henüz erken, out of averages | 5, 7 |
 | Groups: source, language, weekday, topic tag; % against the 8-week average | 5 |
 | < 3 posts = veri az; ±25% threshold; month-over-month change; empty data | 5, 7 |
-| Short note after each ingest (incl. "no row matched") | 7, 8 |
+| Short note after each ingest (incl. "no row matched"), printed and opened with the user's `gh` auth | 7, 9 |
 | Monthly report sections 1–5; Claude ≤ 5 learnings, number check, link/secret/Markdown sanitizing; veri yetersiz | 7 |
 | Selection hint ≤ 3 lines, sufficient groups beyond ±25%, hint not rule, absent without data | 5, 6 |
 | Topic tags (1–2) in selection output and post record; old records = etiketsiz | 4, 5 |
-| `npm run ingest`: owner-only, delete xlsx only on success, commit metrics + deletion, note issue; failure issue, file and metrics untouched | 8 |
-| `npm run report` monthly, first Monday | 8, 9 |
-| Workflows, permissions, paths, ENABLE_SCHEDULE gate, no LinkedIn token, all pinned to v0.5.0; init copies template | 9 |
-| README/SETUP incl. how to export and that the raw file is deleted | 9 |
-| Release v0.5.0 and data-repo install, each step with the user's yes | 10 |
+| Raw file never reaches GitHub: local `npm run ingest`, `DATA_DIR` or `../linkedin-data`, commit and push only `metrics.json`, input file untouched | 8, 9 |
+| Parse failure: missing columns printed, exit 1, nothing changed, no issue | 2, 9 |
+| `npm run report` monthly, first Monday | 9, 10 |
+| Report workflow, permissions, ENABLE_SCHEDULE gate, no LinkedIn token, no ingest workflow, all pinned to v0.5.0; init copies template | 10 |
+| README/SETUP incl. how to export on desktop and run the command; the file never leaves the computer | 10 |
+| Release v0.5.0 and data-repo install, each step with the user's yes | 11 |
 | Untrusted export text: in `<source_material>` in prompts, `plainLine` in issues | 7 (facts carry no URLs; topics escaped) |
