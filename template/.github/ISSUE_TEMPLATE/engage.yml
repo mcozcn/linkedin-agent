@@ -31,6 +31,6 @@ body:
     id: context
     attributes:
       label: Context
-      description: Optional. Anything the drafts should know, such as what your post was about or what you want to say.
+      description: Optional. Anything the drafts should know, such as what your post was about or what you want to say. For debate, say whom you answer and what you want to correct.
     validations:
       required: false

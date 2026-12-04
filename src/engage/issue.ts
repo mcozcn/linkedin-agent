@@ -7,7 +7,7 @@ export const ENGAGE_LABEL = "engage";
 export const REDACTED = "[silindi]";
 export const RETENTION_DAYS = 30;
 /** Debate drafts wrap claims the author must verify as "[kontrol et: ...]". */
-export const CHECK_MARKER = "[kontrol et";
+export const CHECK_MARKER = /\[\s*kontrol et/i;
 
 export interface EngageInput {
   type: EngageType;
@@ -105,7 +105,7 @@ export function formatDraftsComment(args: { type: EngageType; limit: number; dro
     const note = d.note.trim() ? `: ${plainLine(d.note)}` : "";
     parts.push(`**Draft ${i + 1}** (${d.text.length}/${args.limit} characters)${note}`, textBlock(d.text));
   });
-  if (args.drafts.some((d) => d.text.includes(CHECK_MARKER))) {
+  if (args.drafts.some((d) => CHECK_MARKER.test(d.text))) {
     parts.push(`Claims marked [kontrol et] did not come from the thread or your note. Verify each one, or delete it, before you send.`);
   }
   if (args.dropped) {

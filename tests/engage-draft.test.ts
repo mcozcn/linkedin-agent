@@ -45,7 +45,8 @@ describe("buildEngagePrompt for debate", () => {
     expect(user).toContain("TYPE: debate");
     expect(user).toContain(`CHARACTER LIMIT: ${ENGAGE_LIMITS.debate} per draft`);
     expect(user).toContain("<source_material>\nPOST + COMMENTS\n</source_material>");
-    for (const s of ["whole thread", "Exactly 3 drafts", "A)", "B)", "C)", "concede", "No sarcasm", "[kontrol et:"]) expect(system).toContain(s);
+    for (const s of ["whole thread", "Exactly 3 drafts", "A)", "B)", "C)", "concede", "No sarcasm", "[kontrol et:", "this replaces the rule above", "never as a URL"]) expect(system).toContain(s);
+    expect(system).toContain("unless the type rules below set the number");
   });
 });
 
@@ -84,6 +85,18 @@ describe("draftEngagement", () => {
     expect(ok.ok).toBe(true);
     const tooLong = await draftEngagement({ ...base, askJson: fakeAsk([{ text: "x".repeat(1251), note: "" }]) as any, input: { type: "debate", text: "t" } });
     expect(tooLong.ok).toBe(false);
+  });
+
+  it("keeps a debate draft whose [kontrol et] marker names a source in words, drops one with a URL in it", async () => {
+    const r = await draftEngagement({
+      ...base,
+      askJson: fakeAsk([
+        { text: "Partly true, but [kontrol et: the Node 22 release notes say so] it changed.", note: "B" },
+        { text: "See [kontrol et: https://example.com/x] for proof.", note: "C" },
+      ]) as any,
+      input: { type: "debate", text: "thread" },
+    });
+    expect(r).toMatchObject({ ok: true, dropped: 1, drafts: [{ text: "Partly true, but [kontrol et: the Node 22 release notes say so] it changed." }] });
   });
 
   it("allows 2000 characters for a dm but only 1250 for a comment", async () => {

@@ -109,6 +109,7 @@ describe("formatDraftsComment", () => {
     const flagged = formatDraftsComment({ type: "debate", limit: 1250, dropped: 0, drafts: [{ text: "Actually [kontrol et: v5 added this] it changed.", note: "" }] });
     expect(flagged).toContain("[kontrol et]");
     expect(flagged).toMatch(/verify/i);
+    expect(formatDraftsComment({ type: "debate", limit: 1250, dropped: 0, drafts: [{ text: "[Kontrol et: a claim]", note: "" }] })).toMatch(/verify/i);
     const clean = formatDraftsComment({ type: "debate", limit: 1250, dropped: 0, drafts: [{ text: "Plain answer.", note: "" }] });
     expect(clean).not.toMatch(/verify/i);
   });

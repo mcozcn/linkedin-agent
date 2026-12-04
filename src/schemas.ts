@@ -24,7 +24,7 @@ export const EngageDraftsSchema = z.object({
         note: z.string().describe("One short sentence on the approach this draft takes"),
       }),
     )
-    .describe("2 or 3 drafts that take clearly different approaches"),
+    .describe("The drafts, each taking a clearly different approach"),
 });
 
 export const WeeklySuggestionsSchema = z.object({
