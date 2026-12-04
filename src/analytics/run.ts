@@ -3,7 +3,7 @@ import { localDate } from "../config.js";
 import type { Notifier } from "../notify.js";
 import { loadPosts } from "../posts.js";
 import { loadSettings } from "../settings.js";
-import type { LocalGit } from "./local.js";
+import { LocalGitError, type LocalGit } from "./local.js";
 import { buildMonthlyReport, formatIngestNote } from "./report.js";
 import type { MetricsBatch, MetricsSource } from "./source.js";
 import { baseline, postStats } from "./stats.js";
@@ -62,16 +62,30 @@ export async function runIngest(d: IngestDeps): Promise<IngestResult> {
     metrics = merged.metrics;
     for (const id of merged.changed) changed.add(id);
   }
-  if (changed.size) {
-    await saveMetrics(d.dataDir, metrics);
-    d.git.commit(d.dataDir, [METRICS_PATH], `analytics: ingest ${batches.length} export(s)`);
+  if (changed.size) await saveMetrics(d.dataDir, metrics);
+  // Also commits numbers an earlier run saved but could not commit: a re-run then finds no changed posts.
+  const leftover = !changed.size && d.git.hasUncommitted(d.dataDir, METRICS_PATH);
+  if (changed.size || leftover) {
+    const message = `analytics: ingest ${batches.length} export(s)`;
+    try {
+      d.git.commit(d.dataDir, [METRICS_PATH], message);
+    } catch (err) {
+      throw new LocalGitError(
+        `${METRICS_PATH} saved but not committed (${(err as Error).message.trim().split("\n").slice(-3).join(" ").slice(0, 300)}). ` +
+          `Fix the cause (a commit hook?), then run the same ingest again, or run: git -C ${d.dataDir} add -- ${METRICS_PATH} && git -C ${d.dataDir} commit -m "${message}" -- ${METRICS_PATH}`,
+      );
+    }
   }
   // Also pushes a commit an earlier run could not push: otherwise a re-run with the same export finds no new numbers and never pushes.
   const pushed = d.git.pushPending(d.dataDir);
   if (changed.size) {
     d.out(`Pushed ${METRICS_PATH}: ${changed.size} post(s) with new numbers.`);
   } else {
-    d.out(`No new numbers; ${METRICS_PATH} is unchanged and nothing was committed.`);
+    d.out(
+      leftover
+        ? `No new numbers, but ${METRICS_PATH} was saved by an earlier run and not committed; it is committed now.`
+        : `No new numbers; ${METRICS_PATH} is unchanged and nothing was committed.`,
+    );
     if (pushed) d.out(`Pushed ${pushed} earlier commit(s) that were not on GitHub yet.`);
   }
 

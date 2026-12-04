@@ -99,4 +99,4 @@ Replace `<you>` with your GitHub user name in the commands below.
     - If the file cannot be read (for example LinkedIn changed the format), the command prints the missing columns, exits with an error and changes nothing.
     - On the first Monday of each month at 09:00 Istanbul time (once `ENABLE_SCHEDULE` is `true`) a report issue covers the previous month. Run it any time with `gh workflow run linkedin-analytics-report --repo <you>/linkedin-data`. With too little data it says `Öneri için veri yetersiz` and shows only the tables.
 
-    Data repos created before v0.5.0: copy `template/.github/workflows/analytics-report.yml` from the engine to the same path, and change the `ENGINE_REF` default in `post.yml`, `engage.yml` and `engage-weekly.yml` to `v0.5.0`.
+    Data repos created before v0.5.0: copy `template/.github/workflows/analytics-report.yml` from the engine to the same path, and change the `ENGINE_REF` default in `post.yml`, `engage.yml` and `engage-weekly.yml` to `v0.5.0`, and append `*.xlsx` to `.gitignore`.

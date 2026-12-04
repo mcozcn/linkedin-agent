@@ -56,6 +56,7 @@ async function deps(dataDir: string, files: Record<string, Uint8Array>, over: Pa
     git: {
       pullRebase: vi.fn((_cwd: string) => void calls.push("pull")),
       commit: vi.fn((_cwd: string, _paths: string[], _message: string) => void calls.push("commit")),
+      hasUncommitted: vi.fn((_cwd: string, _path: string) => false),
       pushPending: vi.fn((_cwd: string) => (calls.push("push"), 0)),
     },
     notifier: vi.fn(() => ({ notify: vi.fn(async (n: Notification) => void notes.push(n)) })),
@@ -186,6 +187,28 @@ describe("runIngest with real git repos", () => {
     ]);
     expect(run(repo.remote, "log", "-1", "--format=%s", "main")).toBe("analytics: ingest 1 export(s)");
     expect(run(repo.dir, "rev-list", "--count", "@{u}..HEAD")).toBe("0");
+  });
+
+  it("when the commit fails after metrics.json was saved, says so; a re-run commits and pushes it", async () => {
+    const repo = await gitDataRepo();
+    const marker = join(repo.dir, ".git", "failed-once");
+    const hook = join(repo.dir, ".git", "hooks", "pre-commit");
+    await writeFile(hook, `#!/bin/sh\nif [ ! -e "${marker}" ]; then touch "${marker}"; echo hook says no >&2; exit 1; fi\n`);
+    await chmod(hook, 0o755);
+
+    const first = runIngest(realDeps(repo.dir, []));
+    await expect(first).rejects.toThrow(LocalGitError);
+    await expect(first).rejects.toThrow(`analytics/metrics.json saved but not committed`);
+    await expect(first).rejects.toThrow(`git -C ${repo.dir} commit -m "analytics: ingest 1 export(s)" -- analytics/metrics.json`);
+    expect(run(repo.dir, "log", "-1", "--format=%s")).toBe("init");
+    expect(run(repo.dir, "status", "--porcelain", "--", METRICS_PATH)).not.toBe("");
+
+    const out: string[] = [];
+    expect(await runIngest(realDeps(repo.dir, out))).toMatchObject({ status: "done", changed: 0 });
+    expect(out[0]).toContain("was saved by an earlier run and not committed; it is committed now");
+    expect(run(repo.dir, "log", "-1", "--format=%s")).toBe("analytics: ingest 1 export(s)");
+    expect(run(repo.remote, "log", "-1", "--format=%s", "main")).toBe("analytics: ingest 1 export(s)");
+    expect(run(repo.dir, "status", "--porcelain", "--", METRICS_PATH)).toBe("");
   });
 
   it("stops with recovery steps when the pull hits a conflict on metrics.json", async () => {

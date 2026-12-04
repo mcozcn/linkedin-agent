@@ -83,6 +83,8 @@ export interface LocalGit {
   pullRebase(cwd: string): void;
   /** Commits exactly `paths`; other staged or unstaged changes stay as they are. */
   commit(cwd: string, paths: string[], message: string): void;
+  /** True when `path` has uncommitted changes (or is untracked), e.g. numbers saved by a run whose commit failed. */
+  hasUncommitted(cwd: string, path: string): boolean;
   /**
    * Pushes when the branch is ahead of its upstream, including commits an earlier failed push left behind.
    * Returns the number of commits pushed; throws LocalGitError when the push fails.
@@ -121,6 +123,7 @@ export function createLocalGit(exec: Exec = execFile): LocalGit {
       git(cwd, "add", "--", ...paths);
       git(cwd, "commit", "-m", message, "--", ...paths);
     },
+    hasUncommitted: (cwd, path) => git(cwd, "status", "--porcelain", "--", path) !== "",
     pushPending(cwd) {
       let ahead: number;
       try {
