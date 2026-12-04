@@ -4,10 +4,11 @@ export const SelectionSchema = z.object({
   candidateId: z.string().describe("The id of exactly one candidate, copied verbatim from the list"),
   angle: z.string().describe("One or two sentences: the specific point the post should make"),
   topicSummary: z.string().describe("One-line English summary of the topic, used to avoid repeats later"),
+  // Lenient on purpose: a bad tag answer must never stop a post; normalizeTopicTags cleans and caps it.
   topicTags: z
-    .array(z.string())
-    .min(1)
-    .max(2)
+    .array(z.unknown())
+    .optional()
+    .catch(undefined)
     .describe('1 or 2 short lowercase English topic tags of one to three words, such as "testing" or "ai agents"; reuse a known tag when one fits'),
 });
 

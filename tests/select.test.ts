@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { normalizeTopicTags, selectTopic } from "../src/select.js";
+import { SelectionSchema } from "../src/schemas.js";
 import type { Candidate } from "../src/types.js";
 
 const candidates: Candidate[] = [
@@ -61,5 +62,24 @@ describe("selectTopic", () => {
     await selectTopic({ askJson: ask as any, candidates, recentTopics: [], language: "en" });
     expect(ask.mock.calls[1][0].user).not.toContain("PERFORMANCE HINT");
     expect(ask.mock.calls[2][0].user).not.toContain("PERFORMANCE HINT");
+  });
+
+  it("never lets a bad tag answer block the selection", async () => {
+    const base = { candidateId: "idea:3", angle: "a", topicSummary: "s" };
+    for (const topicTags of [undefined, [], ["a", "b", "c"], [1, null, "ok"], "nope"]) {
+      expect(SelectionSchema.safeParse({ ...base, topicTags }).success).toBe(true);
+    }
+    const ask = vi.fn(async () => SelectionSchema.parse({ ...base, topicTags: ["a", "b", "c"] }));
+    expect((await selectTopic({ askJson: ask as any, candidates, recentTopics: [], language: "en" })).topicTags).toEqual(["a", "b"]);
+    const none = vi.fn(async () => SelectionSchema.parse(base));
+    expect((await selectTopic({ askJson: none as any, candidates, recentTopics: [], language: "en" })).topicTags).toEqual([]);
+    const mixed = vi.fn(async () => SelectionSchema.parse({ ...base, topicTags: [1, "OK!"] }));
+    expect((await selectTopic({ askJson: mixed as any, candidates, recentTopics: [], language: "en" })).topicTags).toEqual(["ok"]);
+  });
+
+  it("cleans known tags before they go into the prompt", async () => {
+    const ask = vi.fn(async (_a: any) => ({ candidateId: "idea:3", angle: "a", topicSummary: "s", topicTags: ["x"] }));
+    await selectTopic({ askJson: ask as any, candidates, recentTopics: [], language: "en", knownTags: ["  AI Agents!! ", "testing", "career", "***"] });
+    expect(ask.mock.calls[0][0].user).toContain("KNOWN TAGS: ai agents, testing, career\n");
   });
 });

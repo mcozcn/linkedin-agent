@@ -78,6 +78,17 @@ describe("runPipeline", () => {
 
     expect(await readJson(d.dataDir, "posts/2026-12-03.json")).toMatchObject({ status: "published", urn: "urn:li:share:1", url: "https://li/1", reviewAttempts: 1, topicTags: ["testing"] });
     expect(await readFile(join(d.dataDir, "ideas/inbox.md"), "utf8")).toContain("- [x] Why I stopped mocking the DB");
+  });
+
+  it("publishes and leaves topicTags off the record when no usable tag comes back", async () => {
+    const base = fakeAsk();
+    const askJson = vi.fn(async (a: any) => {
+      const r = await base(a);
+      return "candidateId" in r ? { ...r, topicTags: [42, "***"] } : r;
+    });
+    const d = await deps({ askJson: askJson as any });
+    expect(await runPipeline(d)).toMatchObject({ status: "published" });
+    expect(await readJson(d.dataDir, "posts/2026-12-03.json")).not.toHaveProperty("topicTags");
     expect(d.notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ title: "[linkedin-agent] 2026-12-03: published (en)", close: true }));
   });
 

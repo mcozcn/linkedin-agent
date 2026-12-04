@@ -15,14 +15,12 @@ PERFORMANCE HINT, when present, says how the author's past posts did. It is a hi
 const MAX_TAGS = 2;
 const MAX_TAG_CHARS = 30;
 
-/** Lowercase letters, digits and single spaces only; at most 2 distinct tags. */
-export function normalizeTopicTags(tags: string[]): string[] {
-  const out: string[] = [];
-  for (const raw of tags) {
-    const tag = raw.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().slice(0, MAX_TAG_CHARS).trim();
-    if (tag && !out.includes(tag)) out.push(tag);
-  }
-  return out.slice(0, MAX_TAGS);
+const cleanTag = (raw: string) => raw.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().slice(0, MAX_TAG_CHARS).trim();
+const distinctTags = (tags: unknown[]) => [...new Set(tags.filter((t): t is string => typeof t === "string").map(cleanTag).filter(Boolean))];
+
+/** Lowercase letters, digits and single spaces only; non-strings dropped; at most 2 distinct tags. */
+export function normalizeTopicTags(tags: unknown[] = []): string[] {
+  return distinctTags(tags).slice(0, MAX_TAGS);
 }
 
 export async function selectTopic(args: {
@@ -39,7 +37,8 @@ export async function selectTopic(args: {
     .map((c) => `[${c.id}] (${c.kind}) ${c.title}\n${c.detail.slice(0, 800)}${c.url ? `\n${c.url}` : ""}`)
     .join("\n\n");
   const recent = args.recentTopics.length ? args.recentTopics.map((t) => `- ${t}`).join("\n") : "(none)";
-  const known = args.knownTags?.length ? args.knownTags.join(", ") : "(none)";
+  const knownTags = distinctTags(args.knownTags ?? []);
+  const known = knownTags.length ? knownTags.join(", ") : "(none)";
   const hint = args.performanceHint?.length
     ? `PERFORMANCE HINT (a hint, not a rule; keep variety):\n${args.performanceHint.map((h) => `- ${h}`).join("\n")}\n\n`
     : "";

@@ -156,7 +156,7 @@ export async function runPipeline(d: PipelineDeps): Promise<PipelineResult> {
     candidate: { id: c.id, kind: c.kind, title: c.title, ...(c.url ? { url: c.url } : {}) },
     text: outcome.text,
     reviewAttempts: outcome.attempts,
-    topicTags: selection.topicTags,
+    ...(selection.topicTags.length ? { topicTags: selection.topicTags } : {}),
   };
   const rel = await savePost(d.dataDir, record);
   d.git.commitAndPush(d.dataDir, [rel], `post: ${date} publishing`);

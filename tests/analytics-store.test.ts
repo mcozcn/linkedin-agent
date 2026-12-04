@@ -46,6 +46,12 @@ describe("metrics store", () => {
     await expect(loadMetrics(dir)).rejects.toThrow("Malformed analytics/metrics.json");
   });
 
+  it("rethrows read errors other than a missing file instead of treating them as empty", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "la-store-"));
+    await mkdir(join(dir, METRICS_PATH), { recursive: true }); // a directory where the file should be: EISDIR
+    await expect(loadMetrics(dir)).rejects.toThrow(/EISDIR/);
+  });
+
   it("adds dated measurements and keeps the same post + measured date once", () => {
     const first = mergeBatch(emptyMetrics(), batch("2026-12-04", [{}, { postId: ID_B, publishedOn: "2026-11-20" }]));
     expect(first.changed).toEqual([ID_A, ID_B]);

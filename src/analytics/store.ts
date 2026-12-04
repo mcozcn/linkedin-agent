@@ -44,8 +44,9 @@ export async function loadMetrics(dataDir: string): Promise<MetricsFile> {
   let raw: string;
   try {
     raw = await readFile(join(dataDir, METRICS_PATH), "utf8");
-  } catch {
-    return emptyMetrics();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return emptyMetrics();
+    throw err;
   }
   let json: unknown;
   try {
