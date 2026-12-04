@@ -16,6 +16,8 @@ export const PostRecordSchema = z.object({
   }),
   text: z.string(),
   reviewAttempts: z.number().int(),
+  /** 1–2 topic tags from topic selection; records written before v0.5.0 have none and count as "etiketsiz". */
+  topicTags: z.array(z.string()).optional(),
   urn: z.string().optional(),
   url: z.string().optional(),
 });
@@ -49,4 +51,17 @@ export async function savePost(dataDir: string, record: PostRecord): Promise<str
 export function recentTopics(posts: PostRecord[], today: string, days: number): string[] {
   const from = addDays(today, -days);
   return posts.filter((p) => p.status === "published" && p.date >= from && p.date < today).map((p) => p.topicSummary);
+}
+
+/** Tags already used on published posts, most used first, so the selector can reuse them. */
+export function knownTopicTags(posts: PostRecord[], max = 30): string[] {
+  const counts = new Map<string, number>();
+  for (const p of posts) {
+    if (p.status !== "published") continue;
+    for (const tag of p.topicTags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, max)
+    .map(([tag]) => tag);
 }

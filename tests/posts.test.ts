@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadPosts, postPath, recentTopics, savePost, type PostRecord } from "../src/posts.js";
+import { knownTopicTags, loadPosts, postPath, recentTopics, savePost, type PostRecord } from "../src/posts.js";
 import { pickLanguage } from "../src/language.js";
 
 const rec = (date: string, over: Partial<PostRecord> = {}): PostRecord => ({
@@ -34,6 +34,26 @@ describe("post records", () => {
     await mkdir(join(dir, "posts"));
     await writeFile(join(dir, "posts", "2026-12-01.json"), JSON.stringify({ date: "2026-12-01" }));
     await expect(loadPosts(dir)).rejects.toThrow("2026-12-01.json");
+  });
+
+  it("loads records written before topic tags existed", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "la-posts-"));
+    await savePost(dir, rec("2026-12-01"));
+    await savePost(dir, rec("2026-12-02", { topicTags: ["testing"] }));
+    expect((await loadPosts(dir)).map((p) => p.topicTags)).toEqual([undefined, ["testing"]]);
+  });
+
+  it("knownTopicTags lists published tags, most used first", () => {
+    const posts = [
+      rec("2026-11-01", { topicTags: ["career"] }),
+      rec("2026-11-02", { topicTags: ["testing", "career"] }),
+      rec("2026-11-03", { topicTags: ["testing"] }),
+      rec("2026-11-04", { topicTags: ["testing"], status: "publishing" }),
+      rec("2026-11-05"),
+      rec("2026-11-06", { topicTags: ["ai agents"] }),
+    ];
+    expect(knownTopicTags(posts)).toEqual(["career", "testing", "ai agents"]);
+    expect(knownTopicTags(posts, 1)).toEqual(["career"]);
   });
 
   it("recentTopics returns published topics inside the window", () => {

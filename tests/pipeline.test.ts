@@ -34,7 +34,7 @@ const published = (date: string) => ({
 function fakeAsk(reviews: { pass: boolean; reasons: string[] }[] = [{ pass: true, reasons: [] }]) {
   return vi.fn(async ({ schema }: any) => {
     const keys = Object.keys(schema.shape);
-    if (keys.includes("candidateId")) return { candidateId: "idea:1", angle: "A", topicSummary: "DB mocks" };
+    if (keys.includes("candidateId")) return { candidateId: "idea:1", angle: "A", topicSummary: "DB mocks", topicTags: ["testing"] };
     if (keys.includes("text")) return { text: "Mocks lied to me.", topicSummary: "DB mocks" };
     return reviews.shift() ?? { pass: true, reasons: [] };
   });
@@ -76,7 +76,7 @@ describe("runPipeline", () => {
     expect(commits[0]).toEqual([d.dataDir, ["posts/2026-12-03.json"], "post: 2026-12-03 publishing"]);
     expect(commits[1]).toEqual([d.dataDir, ["posts/2026-12-03.json", "ideas/inbox.md"], "post: 2026-12-03 published"]);
 
-    expect(await readJson(d.dataDir, "posts/2026-12-03.json")).toMatchObject({ status: "published", urn: "urn:li:share:1", url: "https://li/1", reviewAttempts: 1 });
+    expect(await readJson(d.dataDir, "posts/2026-12-03.json")).toMatchObject({ status: "published", urn: "urn:li:share:1", url: "https://li/1", reviewAttempts: 1, topicTags: ["testing"] });
     expect(await readFile(join(d.dataDir, "ideas/inbox.md"), "utf8")).toContain("- [x] Why I stopped mocking the DB");
     expect(d.notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ title: "[linkedin-agent] 2026-12-03: published (en)", close: true }));
   });

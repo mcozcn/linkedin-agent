@@ -7,7 +7,7 @@ import { markIdeaDone, parseOpenIdeas } from "./ideas.js";
 import { pickLanguage } from "./language.js";
 import type { LinkedInClient } from "./linkedin.js";
 import type { Notification, Notifier } from "./notify.js";
-import { loadPosts, postPath, recentTopics, savePost, type PostRecord } from "./posts.js";
+import { knownTopicTags, loadPosts, postPath, recentTopics, savePost, type PostRecord } from "./posts.js";
 import { selectTopic } from "./select.js";
 import { loadSettings } from "./settings.js";
 import { tokenStatus } from "./token.js";
@@ -117,7 +117,13 @@ export async function runPipeline(d: PipelineDeps): Promise<PipelineResult> {
   }
 
   // 4. Select, 5. Write, 6. Review
-  const selection = await selectTopic({ askJson: d.askJson, candidates, recentTopics: recentTopics(posts, date, settings.guard.dedupeDays), language });
+  const selection = await selectTopic({
+    askJson: d.askJson,
+    candidates,
+    recentTopics: recentTopics(posts, date, settings.guard.dedupeDays),
+    language,
+    knownTags: knownTopicTags(posts),
+  });
   const outcome = await writeReviewedPost({ askJson: d.askJson, candidate: selection.candidate, selection, styleGuide, language, guard: settings.guard });
   if (!outcome.ok) {
     await notify({ title: `${P} ${date}: draft rejected, skipped`, body: `Topic: ${selection.topicSummary}\n\nReasons:\n${bullets(outcome.reasons)}` });
@@ -136,6 +142,7 @@ export async function runPipeline(d: PipelineDeps): Promise<PipelineResult> {
     candidate: { id: c.id, kind: c.kind, title: c.title, ...(c.url ? { url: c.url } : {}) },
     text: outcome.text,
     reviewAttempts: outcome.attempts,
+    topicTags: selection.topicTags,
   };
   const rel = await savePost(d.dataDir, record);
   d.git.commitAndPush(d.dataDir, [rel], `post: ${date} publishing`);
