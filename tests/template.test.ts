@@ -1,14 +1,36 @@
 import { describe, it, expect } from "vitest";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const read = (rel: string) => readFile(join(process.cwd(), "template", rel), "utf8");
 
 describe("data repo template", () => {
-  it("pins every workflow to engine v0.4.1", async () => {
-    for (const wf of ["post.yml", "engage.yml", "engage-weekly.yml"]) {
-      expect(await read(`.github/workflows/${wf}`), wf).toContain("ref: ${{ vars.ENGINE_REF || 'v0.4.1' }}");
+  it("pins every workflow to engine v0.5.0", async () => {
+    for (const wf of ["post.yml", "engage.yml", "engage-weekly.yml", "analytics-report.yml"]) {
+      const text = await read(`.github/workflows/${wf}`);
+      expect(text, wf).toContain("ref: ${{ vars.ENGINE_REF || 'v0.5.0' }}");
+      expect(text, wf).not.toMatch(/ENGINE_REF \|\| 'v0\.4/);
     }
+  });
+
+  it("ships no ingest workflow and no upload folder: the export never reaches GitHub", async () => {
+    await expect(read(".github/workflows/analytics-ingest.yml")).rejects.toThrow("ENOENT");
+    await expect(readdir(join(process.cwd(), "template", "analytics"))).rejects.toThrow("ENOENT");
+    for (const wf of await readdir(join(process.cwd(), "template", ".github", "workflows"))) {
+      expect(await read(`.github/workflows/${wf}`), wf).not.toContain("npm run ingest");
+    }
+  });
+
+  it("runs the analytics report every Monday behind ENABLE_SCHEDULE, read-only, and always on a manual run", async () => {
+    const report = await read(".github/workflows/analytics-report.yml");
+    expect(report).toContain('cron: "0 6 * * 1"');
+    expect(report).toContain("workflow_dispatch:");
+    expect(report).toContain("permissions:\n  contents: read\n  issues: write\n");
+    expect(report).not.toContain("contents: write");
+    expect(report).toContain("if: github.event_name != 'schedule' || vars.ENABLE_SCHEDULE == 'true'");
+    expect(report).toContain("REPORT_ANY_DAY: ${{ github.event_name == 'workflow_dispatch' }}");
+    expect(report).toContain("npm run report");
+    expect(report).not.toContain("LINKEDIN_");
   });
 
   it("gives the engage workflows issue access only, no LinkedIn secrets, and the right triggers", async () => {

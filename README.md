@@ -16,6 +16,8 @@ The design uses two repositories. This public repo is the engine: the code, the 
 
 Engagement uses the same data repo. Open an issue with the Engage form and paste a comment, post, message or a whole discussion; a workflow writes 2 or 3 drafts (3 tones for a discussion you want to join) as a comment and closes the issue. Every Monday an issue suggests topics, articles worth a comment and reminders from your watchlist.
 
+Analytics works from your computer. LinkedIn only gives post statistics through an API product it approves case by case, so you export them from LinkedIn's analytics page and run `npm run ingest -- <file.xlsx>` in the engine folder. The command reads the file, adds only the per-post numbers to `analytics/metrics.json` in your data repo, commits and pushes that one file, and opens a short note issue. The Excel file never leaves your computer. On the first Monday of each month a workflow opens a report that compares topics, sources, languages and weekdays against the last 8 weeks. The code computes every number; Claude only writes up to 5 learnings, and a learning with a number the code did not produce is dropped. Topic selection gets a short hint from groups that clearly did better or worse, as a hint, not a rule.
+
 ## Safety
 
 - At most one post a day.
@@ -24,6 +26,7 @@ Engagement uses the same data repo. Open an issue with the Engage form and paste
 - Manual runs default to dry run. Scheduled runs publish once the `ENABLE_SCHEDULE` repository variable is `true`.
 - The kill switch is the `ENABLE_SCHEDULE` repository variable. Set it to `false` and scheduled posting and the weekly suggestion list stop. The weekly redaction of old engage issues keeps running.
 - The agent never comments, sends DMs or sends connection requests, and it never reads LinkedIn. LinkedIn's terms forbid automating them. For engagement it only drafts from text you paste, and you send the draft yourself.
+- The analytics export holds follower demographics, so it is never uploaded: it is read on your computer and only per-post counts go to the data repo. The monthly report workflow gets no LinkedIn token and can only read the repo. Posting days and the language order never change on their own: the report only suggests.
 - Engagement drafts run only on issues you opened with the `engage` label. The pasted text and the drafts never go into the Actions log or a commit, and closed engage issues are redacted after 30 days by a weekly job that runs whether or not `ENABLE_SCHEDULE` is set.
 
 ## Requirements

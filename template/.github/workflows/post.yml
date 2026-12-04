@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ${{ vars.ENGINE_REPO || 'mcozcn/linkedin-agent' }}
-          ref: ${{ vars.ENGINE_REF || 'v0.4.1' }}
+          ref: ${{ vars.ENGINE_REF || 'v0.5.0' }}
           path: engine
           persist-credentials: false
       - uses: actions/setup-node@v4

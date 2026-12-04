@@ -49,7 +49,7 @@ Replace `<you>` with your GitHub user name in the commands below.
 
    Optionally set `GH_READ_TOKEN`: a fine-grained personal access token with read-only access to the repos the agent should learn from (Contents, Pull requests and Metadata: read). Without it the agent still finds your commits and merged PRs in public repos, using the workflow's own token.
 
-7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.4.1`).
+7. Optional variables: `ENGINE_REPO` (if you use a fork) and `ENGINE_REF` (the engine tag; default `v0.5.0`).
 
 8. Write your voice. Open Claude Code in the data repo and run `/linkedin-voice`. Commit and push the style guide.
 
@@ -65,7 +65,7 @@ Replace `<you>` with your GitHub user name in the commands below.
     gh workflow run linkedin-post --repo <you>/linkedin-data -f dry_run=false
     ```
 
-11. Turn on the schedule (posts and the Monday engage list). Set the variable to `false` to stop everything:
+11. Turn on the schedule (posts, the Monday engage list and the monthly analytics report). Set the variable to `false` to stop everything:
 
     ```bash
     gh variable set ENABLE_SCHEDULE --body true --repo <you>/linkedin-data
@@ -84,3 +84,19 @@ Replace `<you>` with your GitHub user name in the commands below.
     Data repos on v0.4.0: to get `debate`, copy `template/.github/ISSUE_TEMPLATE/engage.yml` and `skills/linkedin-engage/` again and change the `ENGINE_REF` default in all three workflows to `v0.4.1`.
 
     Data repos created before v0.4.0: copy `template/.github/ISSUE_TEMPLATE/engage.yml`, `template/.github/workflows/engage.yml`, `template/.github/workflows/engage-weekly.yml` and `template/engage/watchlist.md` from the engine to the same paths, copy `skills/linkedin-engage/` to `.claude/skills/linkedin-engage/`, change the `ENGINE_REF` default in `.github/workflows/post.yml` to `v0.4.0`, and create the label with the `gh label create engage ...` command from step 2.
+
+15. Analytics. LinkedIn does not give the agent post statistics, so you export them and read them in on your computer. The export also holds follower demographics, so it is never uploaded anywhere.
+
+    - Export, on a computer: on LinkedIn, open your profile, then **Analytics** (Turkish UI: **Analiz**), open the post impressions / content view, pick a date range that covers the posts you want (for example the past 365 days) and choose **Export** (**Dışa aktar**). You get a file like `AggregateAnalytics_<Name>_<start>_<end>.xlsx` in your downloads.
+    - Read it in, from the engine folder (needs `gh auth login` once, or a `GITHUB_TOKEN`):
+
+      ```bash
+      npm run ingest -- ~/Downloads/AggregateAnalytics_<Name>_<start>_<end>.xlsx
+      ```
+
+      The data repo is `../linkedin-data` next to the engine; set `DATA_DIR=/path/to/linkedin-data` if yours is elsewhere. The command pulls the data repo, adds the per-post numbers to `analytics/metrics.json`, commits and pushes only that file, prints a short note and opens it as a closed issue: impressions and engagement rate per post against the 8-week average, with posts younger than 7 days marked `henüz erken`. Reading the same export twice changes nothing. Without GitHub auth the note is only printed.
+    - The command never copies, moves or deletes the Excel file. Delete it yourself when you no longer need it, and never put it in the data repo.
+    - If the file cannot be read (for example LinkedIn changed the format), the command prints the missing columns, exits with an error and changes nothing.
+    - On the first Monday of each month at 09:00 Istanbul time (once `ENABLE_SCHEDULE` is `true`) a report issue covers the previous month. Run it any time with `gh workflow run linkedin-analytics-report --repo <you>/linkedin-data`. With too little data it says `Öneri için veri yetersiz` and shows only the tables.
+
+    Data repos created before v0.5.0: copy `template/.github/workflows/analytics-report.yml` from the engine to the same path, and change the `ENGINE_REF` default in `post.yml`, `engage.yml` and `engage-weekly.yml` to `v0.5.0`.

@@ -1,0 +1,45 @@
+name: linkedin-analytics-report
+on:
+  schedule:
+    # Every Monday 09:00 Europe/Istanbul. GitHub cron cannot say "first Monday of the month" (it ORs day-of-month
+    # and day-of-week), so the engine itself skips every Monday after the 7th.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: linkedin-analytics-report
+  cancel-in-progress: false
+jobs:
+  report:
+    # The schedule does nothing until the repo variable ENABLE_SCHEDULE is "true". A manual run always reports.
+    if: github.event_name != 'schedule' || vars.ENABLE_SCHEDULE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: data
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.ENGINE_REPO || 'mcozcn/linkedin-agent' }}
+          ref: ${{ vars.ENGINE_REF || 'v0.5.0' }}
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: engine/.nvmrc
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - run: npm ci
+        working-directory: engine
+      - run: npm run report
+        working-directory: engine
+        env:
+          DATA_DIR: ${{ github.workspace }}/data
+          GITHUB_TOKEN: ${{ github.token }}
+          REPORT_ANY_DAY: ${{ github.event_name == 'workflow_dispatch' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
