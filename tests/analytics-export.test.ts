@@ -12,7 +12,7 @@ import {
   postIdFromUrl,
 } from "../src/analytics/export.js";
 import { buildXlsx } from "./helpers/xlsx.js";
-import { TR_HEADER, trExport } from "./helpers/export-fixture.js";
+import { TR_HEADER, trExport, trRow } from "./helpers/export-fixture.js";
 
 const FILE = "AggregateAnalytics_Jane_Doe_2025-12-05_2026-12-04.xlsx";
 
@@ -45,6 +45,8 @@ describe("value parsing", () => {
   it("takes the measured date from the export's file name, else today", () => {
     expect(measuredOnFromFileName(FILE, "2026-12-10")).toBe("2026-12-04");
     expect(measuredOnFromFileName("export.xlsx", "2026-12-10")).toBe("2026-12-10");
+    expect(measuredOnFromFileName("AggregateAnalytics_Jane_Doe_2025-12-05_2026-12-04 (1).xlsx", "2026-12-10")).toBe("2026-12-04");
+    expect(measuredOnFromFileName("AggregateAnalytics_Jane_Doe_2025-12-05_2026-12-04(2).xlsx", "2026-12-10")).toBe("2026-12-04");
   });
 });
 
@@ -95,6 +97,24 @@ describe("parseExport", () => {
     expect(parseExport(data, "export.xlsx", "2026-12-10").rows).toEqual([
       { postId: "7000000000000000009", url: "https://www.linkedin.com/posts/jane_x-share-7000000000000000009-Ab", publishedOn: "2026-11-02", impressions: 1240, engagements: 40 },
     ]);
+  });
+
+  it("prefers the per-post sheet over an earlier top-posts sheet with side-by-side tables", () => {
+    const url = (n: number) => `https://www.linkedin.com/posts/jane_x-share-700000000000000000${n}-Ab`;
+    const decoy = {
+      name: "ÖNE ÇIKAN GÖNDERİLER",
+      rows: [
+        ["En iyi gönderiler, 05.12.2025 - 04.12.2026"],
+        ["Gönderi URL’si", "Gönderi Yayınlanma Tarihi", "Etkileşimler", "", "Gönderi URL’si", "Gönderi Yayınlanma Tarihi", "Gösterim sayısı"],
+        [url(8), "03.11.2026", "99", "", url(8), "03.11.2026", "5000"],
+      ],
+    };
+    const perPost = {
+      name: "EN SON GÖNDERİLER",
+      rows: [TR_HEADER, trRow({ url: url(1), date: "02.11.2026", impressions: "1.240", reactions: "30", comments: "5", reposts: "2" })],
+    };
+    const batch = parseExport(buildXlsx([decoy, perPost]), FILE, "2026-12-10");
+    expect(batch.rows).toEqual([expect.objectContaining({ postId: "7000000000000000001", impressions: 1240, reactions: 30, comments: 5, reposts: 2 })]);
   });
 
   it("names the missing columns when the format is unknown", () => {

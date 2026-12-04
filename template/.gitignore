@@ -1,3 +1,5 @@
 .env
 node_modules/
 profile/input/
+# LinkedIn analytics exports hold follower demographics: they stay on your computer.
+*.xlsx

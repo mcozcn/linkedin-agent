@@ -100,10 +100,33 @@ export function postIdFromUrl(url: string): string | null {
   return /(?:share|ugcPost|activity)[-:](\d{10,25})(?!\d)/.exec(url)?.[1] ?? null;
 }
 
-/** The export's end date from a name like AggregateAnalytics_<Name>_2025-12-05_2026-12-04.xlsx, else `fallback`. */
+/**
+ * The export's end date from a name like AggregateAnalytics_<Name>_2025-12-05_2026-12-04.xlsx (also with a browser's
+ * copy suffix such as " (1)"), else `fallback`.
+ */
 export function measuredOnFromFileName(fileName: string, fallback: string): string {
-  const m = /_(\d{4})-(\d{2})-(\d{2})\.xlsx$/i.exec(fileName);
+  const m = /_(\d{4})-(\d{2})-(\d{2})(?: ?\(\d+\))?\.xlsx$/i.exec(fileName);
   return (m && isoDate(m[1], m[2], m[3])) ?? fallback;
+}
+
+type Candidate = { rows: string[][]; headerAt: number; columns: Partial<Record<Field, number>>; missing: string[] };
+
+/**
+ * Whether header `a` looks more like the per-post table than `b`. A complete header beats an incomplete one; then the
+ * header with more known columns wins, then the one with fewer missing, then the one with the full reaction, comment
+ * and repost breakdown. A "top posts" sheet with side-by-side URL/date/engagements and URL/date/impressions tables is
+ * complete too, but has far fewer known columns than the per-post sheet. On a full tie the earlier sheet stays.
+ */
+function better(a: Candidate, b: Candidate): boolean {
+  const key = (c: Candidate) => [
+    c.missing.length === 0 ? 1 : 0,
+    Object.keys(c.columns).length,
+    -c.missing.length,
+    BREAKDOWN.every((f) => c.columns[f] !== undefined) ? 1 : 0,
+  ];
+  const [ka, kb] = [key(a), key(b)];
+  const i = ka.findIndex((v, j) => v !== kb[j]);
+  return i !== -1 && ka[i] > kb[i];
 }
 
 /**
@@ -111,12 +134,12 @@ export function measuredOnFromFileName(fileName: string, fallback: string): stri
  * because sheet names follow the user's LinkedIn language. Other sheets (followers, demographics) are never returned.
  */
 export function parseExport(data: Uint8Array, fileName: string, today: string): MetricsBatch {
-  let best: { rows: string[][]; headerAt: number; columns: Partial<Record<Field, number>>; missing: string[] } | null = null;
+  let best: Candidate | null = null;
   for (const sheet of readXlsx(data)) {
     for (let r = 0; r < Math.min(HEADER_SEARCH_ROWS, sheet.rows.length); r++) {
       const columns = mapHeader(sheet.rows[r]);
-      const missing = missingFields(columns);
-      if (!best || missing.length < best.missing.length) best = { rows: sheet.rows, headerAt: r, columns, missing };
+      const candidate = { rows: sheet.rows, headerAt: r, columns, missing: missingFields(columns) };
+      if (!best || better(candidate, best)) best = candidate;
     }
   }
   if (!best || best.missing.length) throw new ExportFormatError(best?.missing ?? missingFields({}));
