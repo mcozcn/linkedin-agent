@@ -21,7 +21,7 @@ Gönderi istatistiklerini veren `r_member_postAnalytics` izni (`/memberCreatorPo
 | Geri besleme | Rapor + konu seçimine kısa performans özeti (ipucu, kural değil). Gün, saat ve dil sırası değişmez; raporda öneri olarak yazılır. |
 | Sıklık | Excel her yüklendiğinde kısa not; her ayın ilk Pazartesi'si ayrıntılı rapor |
 | Sayıların kaynağı | Bütün sayıları kod hesaplar; Claude yalnızca yorum yazar ve yeni sayı uyduramaz |
-| Ham dosya | Okunduktan sonra silinir; yalnızca gönderi başına sayılar saklanır |
+| Ham dosya | Hiçbir zaman GitHub'a çıkmaz: kullanıcının bilgisayarında yerel bir komutla okunur, repoya yalnızca `metrics.json` gider (git geçmişinde demografi kalmasın diye) |
 | Bağımlılık | Excel okumak için bir kütüphane eklenir (Node'da yerleşik yolu yok) |
 | Sürüm | Motor `v0.5.0`; veri reposundaki bütün workflow'lar `v0.5.0`'a geçer |
 
@@ -40,15 +40,13 @@ Motor (public):
 
 Veri reposu şablonu:
 
-- `analytics/inbox/` (`.gitkeep` ile): Excel buraya yüklenir.
 - `analytics/metrics.json`: biriken ölçümler (ilk ingest oluşturur).
-- `.github/workflows/analytics-ingest.yml`: `analytics/inbox/**` yoluna push olunca çalışır.
 - `.github/workflows/analytics-report.yml`: her ayın ilk Pazartesi'si 06:00 UTC (09:00 İstanbul) ve elle tetikleme; zamanlanmış çalışma `ENABLE_SCHEDULE`'a bağlı.
 
 ## Akış
 
-1. Kullanıcı LinkedIn'de analiz sayfasından dışa aktarır ve dosyayı GitHub'da `analytics/inbox/` klasörüne yükler (telefondan da olur).
-2. Ingest workflow'u yalnızca push'u repo sahibi yaptıysa çalışır. Dosyayı okur, eşleştirir, `metrics.json`'u günceller, Excel'i siler ve commit eder.
+1. Kullanıcı LinkedIn'de analiz sayfasından masaüstünde dışa aktarır.
+2. Bilgisayarında, motor klasöründe `npm run ingest -- <dosya.xlsx>` çalıştırır (veri reposunun yolu `DATA_DIR` ile ya da varsayılan `../linkedin-data`). Komut dosyayı okur, eşleştirir, `metrics.json`'u günceller, yalnızca bu dosyayı commit edip push eder. Excel'e dokunmaz; kullanıcı isterse kendisi siler.
 3. Son yüklemeden bu yana ölçülen gönderiler için kısa bir not Issue'su açar.
 4. Ayın ilk Pazartesi'si aylık rapor Issue'su açılır.
 
@@ -86,8 +84,7 @@ En fazla 3 satırlık özet; yalnızca yeterli verisi olan ve ortalamadan %25'te
 - Gerçek bir dışa aktarım dosyası hiçbir repoya girmez. Testler aynı yapıda, uydurma sayılarla üretilmiş sahte bir dosya kullanır.
 - Claude'un yorumundaki her sayı kodun verdiği sayılarla karşılaştırılır; uymayan sayı içeren madde atılır. Link ve gizli anahtar kuralları uygulanır.
 - Dışa aktarımdan gelen metinler (gönderi başlığı gibi) güvenilmez kabul edilir: istemde `<source_material>` içinde, Issue'da `plainLine` ile.
-- Ingest: `contents: write`, `issues: write`. Rapor: `contents: read`, `issues: write`. LinkedIn token'ı verilmez.
-- Ingest yalnızca repo sahibinin push'larında çalışır.
+- Ingest yerelde kullanıcının kendi git ve `gh` oturumuyla çalışır; not Issue'su `gh` ile açılır. Rapor workflow'u: `contents: read`, `issues: write`. LinkedIn token'ı verilmez.
 
 ## Hata durumları
 
@@ -107,13 +104,13 @@ Uygulamanın ilk adımı: kullanıcının verdiği gerçek dışa aktarımla bi�
 - `stats.ts`: 7 gün kuralı; gruplama; "veri az" ve %25 eşiği; önceki aya göre değişim; boş veri.
 - `report.ts`: tablolar; uydurma sayılı maddenin atılması; link ve Markdown temizliği; "veri yetersiz" durumu.
 - Konu seçimi: özet yalnızca yeterli veride girer; etiketler kayda yazılır; etiketsiz eski kayıtlar.
-- Şablon: iki workflow, yetkiler, ingest yalnızca `analytics/inbox/**` yolunda, rapor `ENABLE_SCHEDULE`'a bağlı, LinkedIn token'ı yok.
+- Şablon: rapor workflow'u, yetkileri, `ENABLE_SCHEDULE`'a bağlılık, LinkedIn token'ı yok; ingest için workflow yok.
 
-Kabul testi (kullanıcıyla): gerçek bir Excel `analytics/inbox/`'a yüklenir; not Issue'su, `metrics.json` ve Excel'in silinmesi kontrol edilir. Aylık rapor elle bir kez çalıştırılır; az veride "öneri için veri yetersiz" demesi beklenir.
+Kabul testi (kullanıcıyla): gerçek bir Excel ile `npm run ingest` yerelde çalıştırılır; not Issue'su ve push edilen `metrics.json` kontrol edilir, repoda Excel olmadığı doğrulanır. Aylık rapor elle bir kez çalıştırılır; az veride "öneri için veri yetersiz" demesi beklenir.
 
 ## Yayın
 
-Her adım kullanıcının onayıyla: motor `v0.5.0` olarak etiketlenir ve push edilir, CI kontrol edilir; veri reposuna iki workflow ve `analytics/inbox/` eklenir, bütün workflow'lar `v0.5.0`'a geçer.
+Her adım kullanıcının onayıyla: motor `v0.5.0` olarak etiketlenir ve push edilir, CI kontrol edilir; veri reposuna rapor workflow'u eklenir, bütün workflow'lar `v0.5.0`'a geçer.
 
 ## Kapsam dışı
 
