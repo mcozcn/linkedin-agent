@@ -43,3 +43,9 @@ export const WeeklySuggestionsSchema = z.object({
     )
     .describe("3 to 5 articles worth commenting on, best first"),
 });
+
+export const LearningsSchema = z.object({
+  learnings: z
+    .array(z.string())
+    .describe("At most 5 bullets, one or two plain sentences each; every bullet cites at least one number copied exactly from the facts"),
+});
